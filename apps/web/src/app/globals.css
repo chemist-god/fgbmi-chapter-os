@@ -1,0 +1,40 @@
+@import 'tailwindcss';
+
+/*
+ * Theme tokens. Calm, restrained, faith-appropriate palette until the chapter's logo and brand
+ * colours are supplied (PRD open item) — swapping brand = editing this block only.
+ */
+@theme {
+  --color-brand-50: #eef4fb;
+  --color-brand-100: #d7e5f5;
+  --color-brand-600: #1f4e8c;
+  --color-brand-700: #1a4175;
+  --color-brand-800: #15345e;
+  --color-accent-500: #b8892b;
+  --color-surface: #ffffff;
+  --color-canvas: #f6f7f9;
+  --color-ink: #191919;
+  --color-ink-muted: #5f6368;
+  --color-line: #e3e5e8;
+
+  /* Chart roles (validated reference palette, light mode) */
+  --color-series-1: #257de0;
+  --color-series-2: #f47230;
+  --color-seq-empty: #e8ebef;
+
+  /* Status (reserved; always shipped with a label) */
+  --color-good: #1e7d3c;
+  --color-warning: #a86b00;
+  --color-critical: #c62828;
+
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+html {
+  color-scheme: light;
+}
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  -webkit-tap-highlight-color: transparent;
+}
