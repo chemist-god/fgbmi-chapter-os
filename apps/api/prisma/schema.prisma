@@ -1,0 +1,936 @@
+// FGBMI Chapter OS — Phase 1 schema (modules A Foundation, B Membership, C Attendance).
+// Conventions: snake_case tables/columns, UUID PKs, created_at/updated_at, tenant_id on every
+// tenant-owned table, money as integer minor units, calendar dates as DATE.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================ Foundation ============================
+
+enum TenantLevel {
+  organization
+  country
+  region
+  chapter
+}
+
+/// One row per level of the FGBMFI structure (DL-031). Only `chapter` rows own members, units and
+/// operational records (enforced by DB triggers on members and org_units).
+model Tenant {
+  id                 String      @id @default(uuid()) @db.Uuid
+  parentTenantId     String?     @map("parent_tenant_id") @db.Uuid
+  level              TenantLevel @default(chapter)
+  name               String
+  slug               String      @unique
+  country            String      @default("GH") @db.Char(2)
+  timezone           String      @default("Africa/Accra")
+  currency           String      @default("GHS") @db.Char(3)
+  /// Chapters only.
+  memberNumberPrefix String?     @map("member_number_prefix")
+  status             String      @default("active")
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  parent   Tenant?          @relation("TenantHierarchy", fields: [parentTenantId], references: [id])
+  children Tenant[]         @relation("TenantHierarchy")
+  members  Member[]
+  units    OrgUnit[]
+  settings ChapterSetting[]
+  files    StoredFile[]
+
+  @@index([parentTenantId])
+  @@map("tenants")
+}
+
+/// Per-chapter settings. Keys and value schemas come from CHAPTER_SETTINGS in packages/shared;
+/// a missing row means the default.
+model ChapterSetting {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  key       String
+  value     Json
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@id([tenantId, key])
+  @@map("chapter_settings")
+}
+
+/// Atomic per-tenant counters (member numbers, card numbers).
+model TenantCounter {
+  tenantId String @map("tenant_id") @db.Uuid
+  key      String
+  value    Int    @default(0)
+
+  @@id([tenantId, key])
+  @@map("tenant_counters")
+}
+
+/// Global login identity. Linked to a tenant through members.user_id so one login can later
+/// belong to several chapters.
+model User {
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String?   @unique
+  phone           String?   @unique
+  passwordHash    String?   @map("password_hash")
+  isPlatformAdmin Boolean   @default(false) @map("is_platform_admin")
+  status          String    @default("active")
+  lastLoginAt     DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  members  Member[]
+  sessions Session[]
+
+  @@map("users")
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  tenantId         String?   @map("tenant_id") @db.Uuid
+  familyId         String    @map("family_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash")
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  replacedById     String?   @map("replaced_by_id") @db.Uuid
+  userAgent        String?   @map("user_agent")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@map("sessions")
+}
+
+/// Invitation and password-reset links. Shared manually (e.g. WhatsApp); only the hash is stored.
+model Invitation {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  memberId  String    @map("member_id") @db.Uuid
+  purpose   String
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdBy String    @map("created_by") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@map("invitations")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// null = system role available to every tenant
+  tenantId    String?  @map("tenant_id") @db.Uuid
+  key         String
+  name        String
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  permissions RolePermission[]
+  assignments UnitAssignment[]
+
+  @@unique([tenantId, key])
+  @@map("roles")
+}
+
+model Permission {
+  key         String @id
+  description String
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId        String @map("role_id") @db.Uuid
+  permissionKey String @map("permission_key")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionKey], references: [key], onDelete: Cascade)
+
+  @@id([roleId, permissionKey])
+  @@map("role_permissions")
+}
+
+enum UnitType {
+  chapter
+  department
+  sub_unit
+}
+
+model OrgUnit {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  parentId     String?  @map("parent_id") @db.Uuid
+  /// Materialised path of ancestor ids, e.g. "/<root>/<dept>/<self>/". Subtree = prefix match.
+  path         String
+  name         String
+  type         UnitType
+  leadMemberId String?  @map("lead_member_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id])
+  parent      OrgUnit?         @relation("UnitTree", fields: [parentId], references: [id])
+  children    OrgUnit[]        @relation("UnitTree")
+  lead        Member?          @relation("UnitLead", fields: [leadMemberId], references: [id])
+  assignments UnitAssignment[]
+  followUps   FollowUp[]
+  tasks       Task[]
+
+  @@unique([tenantId, path])
+  @@index([tenantId, parentId])
+  @@map("org_units")
+}
+
+model UnitAssignment {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  memberId  String    @map("member_id") @db.Uuid
+  unitId    String    @map("unit_id") @db.Uuid
+  roleId    String    @map("role_id") @db.Uuid
+  startDate DateTime  @map("start_date") @db.Date
+  endDate   DateTime? @map("end_date") @db.Date
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  member Member  @relation(fields: [memberId], references: [id])
+  unit   OrgUnit @relation(fields: [unitId], references: [id])
+  role   Role    @relation(fields: [roleId], references: [id])
+
+  @@index([tenantId, memberId])
+  @@index([tenantId, unitId])
+  @@map("unit_assignments")
+}
+
+model AuditLog {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String?   @map("tenant_id") @db.Uuid
+  actorUserId String?   @map("actor_user_id") @db.Uuid
+  action      String
+  entityType  String    @map("entity_type")
+  entityId    String    @map("entity_id") @db.Uuid
+  before      Json?
+  after       Json?
+  ip          String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Set once when a member's personal values in before/after are replaced on erasure (DL-078).
+  redactedAt  DateTime? @map("redacted_at") @db.Timestamptz(3)
+
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId, createdAt])
+  @@map("audit_logs")
+}
+
+// ============================ Membership ============================
+
+enum MemberStatus {
+  pending
+  active
+  inactive
+  suspended
+  transferred
+  archived
+}
+
+enum Gender {
+  male
+  female
+}
+
+model Member {
+  id                   String       @id @default(uuid()) @db.Uuid
+  tenantId             String       @map("tenant_id") @db.Uuid
+  userId               String?      @map("user_id") @db.Uuid
+  memberNumber         String       @map("member_number")
+  firstName            String       @map("first_name")
+  middleName           String?      @map("middle_name")
+  lastName             String       @map("last_name")
+  gender               Gender?
+  dob                  DateTime?    @db.Date
+  /// E.164, e.g. +233241234567
+  phone                String?
+  email                String?
+  profession           String?
+  /// Free text until the chapter defines official categories.
+  professionalCategory String?      @map("professional_category")
+  employer             String?
+  residentialAddress   String?      @map("residential_address")
+  /// Current photo (files row). Old photos are deleted when replaced.
+  photoFileId          String?      @unique @map("photo_file_id") @db.Uuid
+  joinDate             DateTime?    @map("join_date") @db.Date
+  status               MemberStatus @default(active)
+  /// Fields from the official registration form not yet promoted to columns (open question 1).
+  customFields         Json         @default("{}") @map("custom_fields")
+  importId             String?      @map("import_id") @db.Uuid
+  erasedAt             DateTime?    @map("erased_at") @db.Timestamptz(3)
+  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt            DateTime?    @map("deleted_at") @db.Timestamptz(3)
+
+  tenant        Tenant                    @relation(fields: [tenantId], references: [id])
+  user          User?                     @relation(fields: [userId], references: [id])
+  import        Import?                   @relation(fields: [importId], references: [id])
+  photo         StoredFile?               @relation("MemberPhoto", fields: [photoFileId], references: [id])
+  assignments   UnitAssignment[]
+  ledUnits      OrgUnit[]                 @relation("UnitLead")
+  cards         MembershipCard[]
+  subscriptions MemberSubscription[]
+  attendance    AttendanceRecord[]
+  invitations   Invitation[]
+  statusHistory MembershipStatusHistory[]
+  tickets       BreakfastTicket[]
+  followUps     FollowUp[]                @relation("FollowUpSubject")
+  followUpsDue  FollowUp[]                @relation("FollowUpAssignee")
+  tasks         TaskAssignee[]
+
+  @@unique([tenantId, memberNumber])
+  @@unique([tenantId, userId])
+  @@index([tenantId, phone])
+  @@index([tenantId, email])
+  @@index([tenantId, status])
+  @@index([tenantId, lastName, firstName])
+  @@map("members")
+}
+
+/// Append-only record of every membership status change (DB trigger blocks UPDATE/DELETE).
+model MembershipStatusHistory {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  memberId      String        @map("member_id") @db.Uuid
+  /// null for the first status a member is given
+  fromStatus    MemberStatus? @map("from_status")
+  toStatus      MemberStatus  @map("to_status")
+  effectiveDate DateTime      @map("effective_date") @db.Date
+  reason        String
+  /// null for system actions (e.g. backfill)
+  changedBy     String?       @map("changed_by") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, memberId, createdAt])
+  @@map("membership_status_history")
+}
+
+enum CardStatus {
+  pending
+  issued
+  lost
+  revoked
+}
+
+model MembershipCard {
+  id             String     @id @default(uuid()) @db.Uuid
+  tenantId       String     @map("tenant_id") @db.Uuid
+  memberId       String     @map("member_id") @db.Uuid
+  cardNumber     String     @map("card_number")
+  /// Opaque random token printed as a QR. Contains no personal data. Rotated on lost/revoke.
+  qrToken        String     @unique @map("qr_token")
+  status         CardStatus @default(pending)
+  issuedAt       DateTime?  @map("issued_at") @db.Date
+  /// The card this one replaced (lost or damaged). Each card is replaced at most once.
+  replacesCardId String?    @unique @map("replaces_card_id") @db.Uuid
+  /// Times this card was sent to the printer (reprints count).
+  printCount     Int        @default(0) @map("print_count")
+  lastPrintedAt  DateTime?  @map("last_printed_at") @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  member     Member          @relation(fields: [memberId], references: [id])
+  replaces   MembershipCard? @relation("CardReplacement", fields: [replacesCardId], references: [id])
+  replacedBy MembershipCard? @relation("CardReplacement")
+
+  @@unique([tenantId, cardNumber])
+  @@index([tenantId, memberId])
+  @@map("membership_cards")
+}
+
+enum SubscriptionPeriod {
+  monthly
+  annual
+}
+
+enum SubscriptionStatus {
+  unpaid
+  partial
+  paid
+  waived
+  pending_verification
+}
+
+enum PaymentMethod {
+  cash
+  mobile_money
+  bank_transfer
+  other
+}
+
+model SubscriptionPlan {
+  id          String             @id @default(uuid()) @db.Uuid
+  tenantId    String             @map("tenant_id") @db.Uuid
+  name        String
+  amountMinor Int                @map("amount_minor")
+  currency    String             @default("GHS") @db.Char(3)
+  period      SubscriptionPeriod
+  active      Boolean            @default(true)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  subscriptions MemberSubscription[]
+
+  @@unique([tenantId, name])
+  @@map("subscription_plans")
+}
+
+model MemberSubscription {
+  id                  String             @id @default(uuid()) @db.Uuid
+  tenantId            String             @map("tenant_id") @db.Uuid
+  memberId            String             @map("member_id") @db.Uuid
+  planId              String             @map("plan_id") @db.Uuid
+  periodStart         DateTime           @map("period_start") @db.Date
+  periodEnd           DateTime           @map("period_end") @db.Date
+  amountDueMinor      Int                @map("amount_due_minor")
+  /// Cached sum of non-void payments, recomputed in the same transaction as each payment/void.
+  amountPaidMinor     Int                @default(0) @map("amount_paid_minor")
+  /// Cached sum of non-void, verified payments (DL-040).
+  amountVerifiedMinor Int                @default(0) @map("amount_verified_minor")
+  status              SubscriptionStatus @default(unpaid)
+  waiveReason         String?            @map("waive_reason")
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  member   Member                @relation(fields: [memberId], references: [id])
+  plan     SubscriptionPlan      @relation(fields: [planId], references: [id])
+  payments SubscriptionPayment[]
+
+  @@unique([tenantId, memberId, planId, periodStart])
+  @@index([tenantId, periodStart, status])
+  @@map("member_subscriptions")
+}
+
+/// Append-only. Corrections are made by voiding and re-entering (DB trigger blocks changes).
+model SubscriptionPayment {
+  id                   String        @id @default(uuid()) @db.Uuid
+  tenantId             String        @map("tenant_id") @db.Uuid
+  memberSubscriptionId String        @map("member_subscription_id") @db.Uuid
+  amountMinor          Int           @map("amount_minor")
+  method               PaymentMethod
+  reference            String?
+  paidAt               DateTime      @map("paid_at") @db.Timestamptz(3)
+  recordedBy           String        @map("recorded_by") @db.Uuid
+  idempotencyKey       String?       @map("idempotency_key")
+  voidedAt             DateTime?     @map("voided_at") @db.Timestamptz(3)
+  voidedBy             String?       @map("voided_by") @db.Uuid
+  voidReason           String?       @map("void_reason")
+  /// Set once by someone other than the recorder (DL-040); the trigger forbids changing it.
+  verifiedAt           DateTime?     @map("verified_at") @db.Timestamptz(3)
+  verifiedBy           String?       @map("verified_by") @db.Uuid
+  importId             String?       @map("import_id") @db.Uuid
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  subscription MemberSubscription @relation(fields: [memberSubscriptionId], references: [id])
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, memberSubscriptionId])
+  @@map("subscription_payments")
+}
+
+enum ImportStatus {
+  uploaded
+  previewed
+  committed
+  reverted
+}
+
+model Import {
+  id            String       @id @default(uuid()) @db.Uuid
+  tenantId      String       @map("tenant_id") @db.Uuid
+  kind          String
+  fileName      String       @map("file_name")
+  fileSha256    String       @map("file_sha256")
+  headers       Json         @default("[]")
+  columnMapping Json         @default("{}") @map("column_mapping")
+  rowsTotal     Int          @default(0) @map("rows_total")
+  rowsCommitted Int          @default(0) @map("rows_committed")
+  rowsFailed    Int          @default(0) @map("rows_failed")
+  status        ImportStatus @default(uploaded)
+  runBy         String       @map("run_by") @db.Uuid
+  committedAt   DateTime?    @map("committed_at") @db.Timestamptz(3)
+  revertedAt    DateTime?    @map("reverted_at") @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  rows    ImportRow[]
+  members Member[]
+
+  @@index([tenantId, kind, fileSha256])
+  @@map("imports")
+}
+
+model ImportRow {
+  id              String  @id @default(uuid()) @db.Uuid
+  tenantId        String  @map("tenant_id") @db.Uuid
+  importId        String  @map("import_id") @db.Uuid
+  rowNumber       Int     @map("row_number")
+  raw             Json
+  normalised      Json?
+  outcome         String?
+  issues          Json    @default("[]")
+  createdEntityId String? @map("created_entity_id") @db.Uuid
+
+  import Import @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, rowNumber])
+  @@map("import_rows")
+}
+
+// ============================ Attendance ============================
+
+enum MeetingType {
+  monday
+  breakfast
+  other
+}
+
+enum MeetingStatus {
+  scheduled
+  held
+  cancelled
+}
+
+enum AttendanceMethod {
+  manual
+  qr
+  geo
+}
+
+model Meeting {
+  id          String        @id @default(uuid()) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  type        MeetingType
+  meetingDate DateTime      @map("meeting_date") @db.Date
+  theme       String?
+  speakerName String?       @map("speaker_name")
+  venue       String?
+  status      MeetingStatus @default(scheduled)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  attendance     AttendanceRecord[]
+  breakfastEvent BreakfastEvent?
+
+  @@unique([tenantId, type, meetingDate])
+  @@index([tenantId, meetingDate])
+  @@map("meetings")
+}
+
+model AttendanceRecord {
+  id             String           @id @default(uuid()) @db.Uuid
+  tenantId       String           @map("tenant_id") @db.Uuid
+  meetingId      String           @map("meeting_id") @db.Uuid
+  memberId       String           @map("member_id") @db.Uuid
+  checkedInAt    DateTime         @map("checked_in_at") @db.Timestamptz(3)
+  method         AttendanceMethod @default(manual)
+  recordedBy     String           @map("recorded_by") @db.Uuid
+  idempotencyKey String?          @map("idempotency_key")
+  /// Reserved for location-based check-in: { lat, lng, accuracyM }.
+  location       Json?
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Soft delete for mistaken check-ins; re-checking in restores the row.
+  deletedAt      DateTime?        @map("deleted_at") @db.Timestamptz(3)
+
+  meeting Meeting @relation(fields: [meetingId], references: [id])
+  member  Member  @relation(fields: [memberId], references: [id])
+
+  @@unique([meetingId, memberId])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, memberId])
+  @@map("attendance_records")
+}
+
+enum FilePurpose {
+  member_photo
+  finance_attachment
+}
+
+/// Uploaded files. Bytes live in the storage driver (local disk by default) under storageKey;
+/// this row is the only way to reach them. Deleting a file removes the bytes and sets deletedAt.
+model StoredFile {
+  id          String      @id @default(uuid()) @db.Uuid
+  tenantId    String      @map("tenant_id") @db.Uuid
+  purpose     FilePurpose
+  storageKey  String      @unique @map("storage_key")
+  contentType String      @map("content_type")
+  sizeBytes   Int         @map("size_bytes")
+  width       Int?
+  height      Int?
+  sha256      String
+  createdBy   String?     @map("created_by") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt   DateTime?   @map("deleted_at") @db.Timestamptz(3)
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id])
+  photoOf      Member?       @relation("MemberPhoto")
+  financeEntry FinanceEntry?
+
+  @@index([tenantId, purpose])
+  @@map("files")
+}
+
+/// Failed login attempts, keyed by an HMAC of the normalised phone or email (never the raw
+/// value). Used for the per-identifier limit; rows older than a day are pruned.
+model LoginFailure {
+  id             String   @id @default(uuid()) @db.Uuid
+  identifierHash String   @map("identifier_hash")
+  ip             String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([identifierHash, createdAt])
+  @@index([createdAt])
+  @@map("login_failures")
+}
+
+// ---------- Breakfast (M3; DL-042, DL-043) ----------
+
+/// The ticketing side of one breakfast meeting.
+model BreakfastEvent {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  meetingId    String    @unique @map("meeting_id") @db.Uuid
+  salesCloseAt DateTime? @map("sales_close_at") @db.Timestamptz(3)
+  notes        String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  meeting     Meeting           @relation(fields: [meetingId], references: [id])
+  ticketTypes TicketType[]
+  tickets     BreakfastTicket[]
+
+  @@index([tenantId])
+  @@map("breakfast_events")
+}
+
+model TicketType {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  breakfastEventId String   @map("breakfast_event_id") @db.Uuid
+  name             String
+  priceMinor       Int      @map("price_minor")
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  event   BreakfastEvent    @relation(fields: [breakfastEventId], references: [id])
+  tickets BreakfastTicket[]
+
+  @@unique([breakfastEventId, name])
+  /// Target of the ticket's composite FK: a ticket's type belongs to the ticket's own event.
+  @@unique([id, breakfastEventId])
+  @@index([tenantId])
+  @@map("ticket_types")
+}
+
+enum AttendeeType {
+  member
+}
+
+enum TicketStatus {
+  unpaid
+  partial
+  paid
+  pending_verification
+  cancelled
+}
+
+/// Brief-2's BreakfastRegistration: one per attendee per event. Price copied at creation.
+model BreakfastTicket {
+  id                  String       @id @default(uuid()) @db.Uuid
+  tenantId            String       @map("tenant_id") @db.Uuid
+  breakfastEventId    String       @map("breakfast_event_id") @db.Uuid
+  ticketTypeId        String       @map("ticket_type_id") @db.Uuid
+  attendeeType        AttendeeType @default(member) @map("attendee_type")
+  memberId            String       @map("member_id") @db.Uuid
+  amountDueMinor      Int          @map("amount_due_minor")
+  amountPaidMinor     Int          @default(0) @map("amount_paid_minor")
+  amountVerifiedMinor Int          @default(0) @map("amount_verified_minor")
+  status              TicketStatus @default(unpaid)
+  cancelReason        String?      @map("cancel_reason")
+  createdBy           String?      @map("created_by") @db.Uuid
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  event      BreakfastEvent  @relation(fields: [breakfastEventId], references: [id])
+  ticketType TicketType      @relation(fields: [ticketTypeId, breakfastEventId], references: [id, breakfastEventId])
+  member     Member          @relation(fields: [memberId], references: [id])
+  payments   TicketPayment[]
+
+  @@unique([breakfastEventId, memberId])
+  @@index([tenantId, breakfastEventId, status])
+  @@index([tenantId, memberId])
+  @@map("breakfast_tickets")
+}
+
+/// Append-only like subscription payments (DL-039): void and re-enter; verification set once.
+model TicketPayment {
+  id                String        @id @default(uuid()) @db.Uuid
+  tenantId          String        @map("tenant_id") @db.Uuid
+  breakfastTicketId String        @map("breakfast_ticket_id") @db.Uuid
+  amountMinor       Int           @map("amount_minor")
+  method            PaymentMethod
+  reference         String?
+  paidAt            DateTime      @map("paid_at") @db.Timestamptz(3)
+  recordedBy        String        @map("recorded_by") @db.Uuid
+  idempotencyKey    String?       @map("idempotency_key")
+  verifiedAt        DateTime?     @map("verified_at") @db.Timestamptz(3)
+  verifiedBy        String?       @map("verified_by") @db.Uuid
+  voidedAt          DateTime?     @map("voided_at") @db.Timestamptz(3)
+  voidedBy          String?       @map("voided_by") @db.Uuid
+  voidReason        String?       @map("void_reason")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  ticket BreakfastTicket @relation(fields: [breakfastTicketId], references: [id])
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, breakfastTicketId])
+  @@index([tenantId, paidAt])
+  @@map("ticket_payments")
+}
+
+// ---------- follow-ups (M3, DL-047) ----------
+
+enum FollowUpSubject {
+  member
+}
+
+enum FollowUpReason {
+  subscription
+  breakfast_ticket
+  info_verification
+  absence
+  general
+}
+
+enum FollowUpStatus {
+  pending
+  assigned
+  in_progress
+  completed
+  unsuccessful
+  rescheduled
+}
+
+/// A call or visit someone must make. Owned by a unit (follow_ups.manage is unit-scoped).
+/// `related_id` is the dues obligation or breakfast ticket for those reasons (type implied).
+model FollowUp {
+  id               String          @id @default(uuid()) @db.Uuid
+  tenantId         String          @map("tenant_id") @db.Uuid
+  unitId           String          @map("unit_id") @db.Uuid
+  subjectType      FollowUpSubject @default(member) @map("subject_type")
+  memberId         String          @map("member_id") @db.Uuid
+  assigneeMemberId String?         @map("assignee_member_id") @db.Uuid
+  reason           FollowUpReason
+  relatedId        String?         @map("related_id") @db.Uuid
+  details          String?
+  dueDate          DateTime        @map("due_date") @db.Date
+  status           FollowUpStatus  @default(pending)
+  /// Restricted: only the assignee and managers of the unit read it; never written to audit.
+  outcomeNote      String?         @map("outcome_note")
+  createdBy        String          @map("created_by") @db.Uuid
+  completedAt      DateTime?       @map("completed_at") @db.Timestamptz(3)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  unit     OrgUnit @relation(fields: [unitId], references: [id])
+  member   Member  @relation("FollowUpSubject", fields: [memberId], references: [id])
+  assignee Member? @relation("FollowUpAssignee", fields: [assigneeMemberId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, assigneeMemberId, status])
+  @@index([tenantId, status, dueDate])
+  @@index([tenantId, memberId])
+  @@index([tenantId, relatedId])
+  @@map("follow_ups")
+}
+
+// ---------- tasks (M4, DL-048) ----------
+
+enum TaskPriority {
+  low
+  normal
+  high
+}
+
+enum TaskStatus {
+  todo
+  in_progress
+  under_review
+  completed
+  cancelled
+}
+
+enum TaskUpdateKind {
+  comment
+  status_change
+}
+
+/// Work owned by a unit; tasks.manage is unit-scoped, so a lead sees only their subtree.
+model Task {
+  id          String       @id @default(uuid()) @db.Uuid
+  tenantId    String       @map("tenant_id") @db.Uuid
+  unitId      String       @map("unit_id") @db.Uuid
+  title       String
+  description String?
+  priority    TaskPriority @default(normal)
+  dueDate     DateTime?    @map("due_date") @db.Date
+  status      TaskStatus   @default(todo)
+  createdBy   String       @map("created_by") @db.Uuid
+  completedAt DateTime?    @map("completed_at") @db.Timestamptz(3)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  unit      OrgUnit        @relation(fields: [unitId], references: [id])
+  assignees TaskAssignee[]
+  updates   TaskUpdate[]
+
+  @@index([tenantId, unitId, status])
+  @@index([tenantId, status, dueDate])
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  taskId     String   @map("task_id") @db.Uuid
+  memberId   String   @map("member_id") @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(3)
+  assignedBy String   @map("assigned_by") @db.Uuid
+
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@id([taskId, memberId])
+  @@index([tenantId, memberId])
+  @@map("task_assignees")
+}
+
+/// Append-only history: comments and status changes (DL-048). Never updated or deleted.
+model TaskUpdate {
+  id           String         @id @default(uuid()) @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  taskId       String         @map("task_id") @db.Uuid
+  authorUserId String         @map("author_user_id") @db.Uuid
+  kind         TaskUpdateKind
+  fromStatus   TaskStatus?    @map("from_status")
+  toStatus     TaskStatus?    @map("to_status")
+  body         String?
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task Task @relation(fields: [taskId], references: [id])
+
+  @@index([tenantId, taskId, createdAt])
+  @@map("task_updates")
+}
+
+// ---------- finance (M5, DL-045, DL-046, DL-072) ----------
+
+enum FinanceDirection {
+  income
+  expense
+}
+
+model FinanceCategory {
+  id        String           @id @default(uuid()) @db.Uuid
+  tenantId  String           @map("tenant_id") @db.Uuid
+  name      String
+  direction FinanceDirection
+  active    Boolean          @default(true)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  entries FinanceEntry[]
+
+  @@unique([tenantId, direction, name])
+  /// Target of the entry's composite FK: an entry's direction is its category's.
+  @@unique([id, direction])
+  @@map("finance_categories")
+}
+
+/// The chapter's manual ledger. Append-only (trigger): verification, void and attachment are
+/// each set once; any other change is a correction (void + linked replacement).
+model FinanceEntry {
+  id               String           @id @default(uuid()) @db.Uuid
+  tenantId         String           @map("tenant_id") @db.Uuid
+  direction        FinanceDirection
+  categoryId       String           @map("category_id") @db.Uuid
+  amountMinor      Int              @map("amount_minor")
+  currency         String           @db.Char(3)
+  entryDate        DateTime         @map("entry_date") @db.Date
+  description      String
+  reference        String?
+  attachmentFileId String?          @unique @map("attachment_file_id") @db.Uuid
+  recordedBy       String           @map("recorded_by") @db.Uuid
+  idempotencyKey   String?          @map("idempotency_key")
+  verifiedAt       DateTime?        @map("verified_at") @db.Timestamptz(3)
+  verifiedBy       String?          @map("verified_by") @db.Uuid
+  correctsEntryId  String?          @unique @map("corrects_entry_id") @db.Uuid
+  voidedAt         DateTime?        @map("voided_at") @db.Timestamptz(3)
+  voidedBy         String?          @map("voided_by") @db.Uuid
+  voidReason       String?          @map("void_reason")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  category    FinanceCategory @relation(fields: [categoryId, direction], references: [id, direction])
+  attachment  StoredFile?     @relation(fields: [attachmentFileId], references: [id])
+  corrects    FinanceEntry?   @relation("Correction", fields: [correctsEntryId], references: [id])
+  correctedBy FinanceEntry?   @relation("Correction")
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, entryDate])
+  @@index([tenantId, categoryId])
+  @@map("finance_entries")
+}
+
+// ---------- announcements (M5, DL-049, DL-074) ----------
+
+enum AnnouncementAudience {
+  all_members
+  staff
+}
+
+enum AnnouncementStatus {
+  draft
+  published
+  archived
+}
+
+/// A chapter notice. Plain text only (shown as text, never as HTML). Visible to its audience once
+/// published and `publish_at` has passed; archiving hides it again. No push, SMS or email.
+model Announcement {
+  id          String               @id @default(uuid()) @db.Uuid
+  tenantId    String               @map("tenant_id") @db.Uuid
+  title       String
+  body        String
+  audience    AnnouncementAudience @default(all_members)
+  status      AnnouncementStatus   @default(draft)
+  /// When it becomes visible; set on publishing (now, or a later time for a scheduled notice).
+  publishAt   DateTime?            @map("publish_at") @db.Timestamptz(3)
+  publishedBy String?              @map("published_by") @db.Uuid
+  archivedAt  DateTime?            @map("archived_at") @db.Timestamptz(3)
+  createdBy   String               @map("created_by") @db.Uuid
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([tenantId, status, publishAt])
+  @@map("announcements")
+}
