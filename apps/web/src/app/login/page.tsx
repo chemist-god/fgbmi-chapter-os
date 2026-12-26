@@ -1,0 +1,89 @@
+'use client';
+
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { useQueryClient } from '@tanstack/react-query';
+import { loginSchema, type LoginInput } from '@chapter-os/shared';
+import { api, ApiError } from '@/lib/api';
+import { Button, Card, Field, Input } from '@/components/ui';
+
+function LoginForm() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const form = useForm<LoginInput>({ resolver: zodResolver(loginSchema) });
+
+  async function onSubmit(values: LoginInput) {
+    setError(null);
+    try {
+      await api('/auth/login', { method: 'POST', body: values });
+      queryClient.clear();
+      const next = params.get('next');
+      router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
+    } catch (e) {
+      setError(
+        e instanceof ApiError && e.code === 'RATE_LIMITED'
+          ? 'Too many attempts. Please wait 15 minutes and try again.'
+          : e instanceof ApiError && e.status === 401
+            ? 'Phone/email or password is incorrect.'
+            : 'Could not reach the server. Check your connection and try again.',
+      );
+    }
+  }
+
+  const { errors, isSubmitting } = form.formState;
+  return (
+    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+      <Field label="Phone number or email" htmlFor="identifier" error={errors.identifier?.message}>
+        <Input
+          id="identifier"
+          autoComplete="username"
+          inputMode="email"
+          placeholder="024 123 4567"
+          aria-invalid={!!errors.identifier}
+          {...form.register('identifier')}
+        />
+      </Field>
+      <Field label="Password" htmlFor="password" error={errors.password?.message}>
+        <Input
+          id="password"
+          type="password"
+          autoComplete="current-password"
+          aria-invalid={!!errors.password}
+          {...form.register('password')}
+        />
+      </Field>
+      {error && (
+        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-critical">
+          {error}
+        </p>
+      )}
+      <Button type="submit" size="lg" className="w-full" loading={isSubmitting}>
+        Log in
+      </Button>
+      <p className="text-center text-xs text-ink-muted">
+        Forgot your password? Ask your department lead for a reset link.
+      </p>
+    </form>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-brand-800 px-4 py-10">
+      <Card className="w-full max-w-sm p-6 sm:p-8">
+        <div className="mb-6 text-center">
+          <img src="/icon.svg" alt="" className="mx-auto mb-3 h-12 w-12" />
+          <h1 className="text-xl font-semibold">Chapter OS</h1>
+          <p className="mt-1 text-sm text-ink-muted">FGBMI Young Executives — Accra</p>
+        </div>
+        <Suspense>
+          <LoginForm />
+        </Suspense>
+      </Card>
+    </main>
+  );
+}
