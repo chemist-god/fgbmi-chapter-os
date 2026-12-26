@@ -1,0 +1,165 @@
+import { Injectable, Logger, StreamableFile } from '@nestjs/common';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'crypto';
+import sharp from 'sharp';
+import type { FilePurpose, StoredFile } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import type { Tx } from '../prisma/tenant-scope';
+import { config } from '../common/config';
+import { AppError, badRequest, notFound } from '../common/errors';
+import { LocalDiskStorage, StorageDriver } from './storage';
+
+/** Largest upload accepted before processing (phone cameras produce 3–8 MB). */
+const EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'application/pdf': 'pdf',
+};
+
+export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const ACCEPTED_FORMATS = new Set(['jpeg', 'png', 'webp', 'avif', 'heif']);
+const PHOTO_MAX_EDGE = 800;
+const PHOTO_MIN_EDGE = 100;
+
+export interface ProcessedImage {
+  body: Buffer;
+  width: number;
+  height: number;
+}
+
+/**
+ * Decode, auto-rotate, shrink and re-encode a photo as JPEG. Re-encoding drops every metadata
+ * block (EXIF GPS location, camera serials) and anything that is not image data. The file's
+ * claimed type is ignored: only what sharp can decode is accepted.
+ */
+export async function processPhoto(input: Buffer): Promise<ProcessedImage> {
+  let format: string | undefined;
+  try {
+    format = (await sharp(input, { limitInputPixels: 50_000_000 }).metadata()).format;
+  } catch {
+    throw badRequest('UNSUPPORTED_IMAGE', 'This file is not an image we can read');
+  }
+  if (!format || !ACCEPTED_FORMATS.has(format))
+    throw badRequest('UNSUPPORTED_IMAGE', 'Upload a JPEG, PNG, WebP or AVIF photo');
+  try {
+    const { data, info } = await sharp(input, { limitInputPixels: 50_000_000, failOn: 'error' })
+      .rotate()
+      .resize(PHOTO_MAX_EDGE, PHOTO_MAX_EDGE, { fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 82, mozjpeg: true })
+      .toBuffer({ resolveWithObject: true });
+    if (Math.min(info.width, info.height) < PHOTO_MIN_EDGE)
+      throw badRequest(
+        'IMAGE_TOO_SMALL',
+        `The photo must be at least ${PHOTO_MIN_EDGE} pixels on each side`,
+      );
+    return { body: data, width: info.width, height: info.height };
+  } catch (e) {
+    if (e instanceof AppError) throw e;
+    // e.g. HEIC from iPhones: the bundled decoder can read the header but not the image.
+    throw badRequest('UNSUPPORTED_IMAGE', 'This photo could not be read. Try a JPEG or PNG.');
+  }
+}
+
+@Injectable()
+export class FilesService {
+  private readonly log = new Logger(FilesService.name);
+  readonly storage: StorageDriver;
+
+  constructor(private readonly prisma: PrismaService) {
+    this.storage = new LocalDiskStorage(config.storageDir);
+  }
+
+  /**
+   * Write the bytes, then the row (inside the caller's transaction). If the transaction later
+   * fails, call `discard` with the returned key so no orphan bytes stay on disk.
+   */
+  async create(
+    tx: Tx,
+    input: {
+      tenantId: string;
+      purpose: FilePurpose;
+      body: Buffer;
+      contentType: string;
+      extension: string;
+      width?: number;
+      height?: number;
+      createdBy: string | null;
+    },
+  ): Promise<StoredFile> {
+    const id = randomUUID();
+    const storageKey = `${input.tenantId}/${input.purpose.replace('_', '-')}/${id}.${input.extension}`;
+    await this.storage.put(storageKey, input.body);
+    return tx.storedFile.create({
+      data: {
+        id,
+        tenantId: input.tenantId,
+        purpose: input.purpose,
+        storageKey,
+        contentType: input.contentType,
+        sizeBytes: input.body.length,
+        width: input.width ?? null,
+        height: input.height ?? null,
+        sha256: createHash('sha256').update(input.body).digest('hex'),
+        createdBy: input.createdBy,
+      },
+    });
+  }
+
+  /** Mark a file deleted inside the caller's transaction. Remove the bytes after commit. */
+  async markDeleted(tx: Tx, id: string): Promise<StoredFile> {
+    return tx.storedFile.update({ where: { id }, data: { deletedAt: new Date() } });
+  }
+
+  /** Best-effort byte removal after commit; a failure leaves a file that `deletedAt` hides. */
+  async discard(storageKey: string): Promise<void> {
+    try {
+      await this.storage.remove(storageKey);
+    } catch (e) {
+      this.log.warn(`Could not remove stored file ${storageKey}: ${(e as Error).message}`);
+    }
+  }
+
+  async open(file: StoredFile) {
+    if (file.deletedAt) throw notFound('File');
+    try {
+      return await this.storage.read(file.storageKey);
+    } catch {
+      throw notFound('File');
+    }
+  }
+
+  async streamable(file: StoredFile): Promise<StreamableFile> {
+    return new StreamableFile(await this.open(file), {
+      type: file.contentType,
+      length: file.sizeBytes,
+      disposition: `inline; filename="${file.id}.${EXTENSIONS[file.contentType] ?? 'bin'}"`,
+    });
+  }
+
+  // ---------- signed links (for people outside the app, e.g. the card printer) ----------
+
+  private sign(id: string, exp: number): string {
+    return createHmac('sha256', config.fileLinkSecret).update(`${id}.${exp}`).digest('base64url');
+  }
+
+  /** A path that opens the file without a login until it expires. */
+  signedPath(id: string, ttlSeconds: number, now = Date.now()): string {
+    const exp = Math.floor(now / 1000) + ttlSeconds;
+    return `/api/v1/files/${id}?exp=${exp}&sig=${this.sign(id, exp)}`;
+  }
+
+  /** Resolve a signed link to its live file, or 404 for any failure (no hint which part). */
+  async verifySigned(id: string, exp: number, sig: string, now = Date.now()) {
+    const expected = Buffer.from(this.sign(id, exp));
+    const given = Buffer.from(sig);
+    const valid =
+      Number.isInteger(exp) &&
+      exp >= Math.floor(now / 1000) &&
+      given.length === expected.length &&
+      timingSafeEqual(given, expected);
+    if (!valid) throw notFound('File');
+    const file = await this.prisma.storedFile.findUnique({ where: { id } });
+    if (!file || file.deletedAt) throw notFound('File');
+    return file;
+  }
+}
