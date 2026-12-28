@@ -54,10 +54,10 @@ export async function createApp(
   // needed for direct calls during development.
   app.enableCors({ origin: config.webOrigin, credentials: true });
   app.useGlobalFilters(new AllExceptionsFilter());
-  // Trust the first proxy (Vercel/Railway) so rate limiting sees the real client IP.
+  // Trust the hosting proxies so rate limiting sees the real client IP.
   (app.getHttpAdapter().getInstance() as { set: (k: string, v: unknown) => void }).set(
     'trust proxy',
-    1,
+    config.trustProxyHops,
   );
   return app;
 }

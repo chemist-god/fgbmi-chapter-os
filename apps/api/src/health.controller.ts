@@ -1,6 +1,7 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
+import type { Response } from 'express';
 import { PrismaService } from './prisma/prisma.service';
 import { Public } from './policy/decorators';
 
@@ -12,7 +13,8 @@ export class HealthController {
   @Get()
   @Public()
   @SkipThrottle()
-  async health() {
+  /** 503 without a database, so the host's health check stops sending traffic here. */
+  async health(@Res({ passthrough: true }) res: Response) {
     let db = false;
     try {
       await this.prisma.$queryRaw`SELECT 1`;
@@ -20,6 +22,7 @@ export class HealthController {
     } catch {
       db = false;
     }
+    if (!db) res.status(503);
     return { status: db ? 'ok' : 'degraded', db, time: new Date().toISOString() };
   }
 }
