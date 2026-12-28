@@ -149,8 +149,8 @@ export class CardsService {
     }
     const tenant = await this.prisma.tenant.findUniqueOrThrow({ where: { id: actor.tenantId! } });
     return db.$transaction(async (tx) => {
-      const updated = await tx.membershipCard.update({
-        where: { id: cardId },
+      const res = await tx.membershipCard.updateMany({
+        where: { id: cardId, status: card.status },
         data: {
           status: t.to,
           ...(t.to === 'issued' ? { issuedAt: dateIn(todayInZone(tenant.timezone)) } : {}),
@@ -158,6 +158,9 @@ export class CardsService {
           ...(t.to === 'lost' || t.to === 'revoked' ? { qrToken: randomToken(16) } : {}),
         },
       });
+      if (res.count !== 1)
+        throw conflict('CARD_CHANGED_CONCURRENTLY', 'The card was changed meanwhile; retry');
+      const updated = await tx.membershipCard.findUniqueOrThrow({ where: { id: cardId } });
       await this.audit.record(tx, actor, {
         action: `card.${input.action}`,
         entityType: 'membership_card',

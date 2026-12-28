@@ -223,6 +223,16 @@ export class SubscriptionsService {
     return subs.map((s) => ({ ...this.toRow(s), payments: s.payments.map(toPayment) }));
   }
 
+  /**
+   * Lock the dues row at the start of any transaction that changes what was paid, so payments
+   * recorded at the same moment add up one after another. It must come before the payment insert:
+   * the insert takes a shared lock on this row, and upgrading that later deadlocks.
+   */
+  private async lock(tx: Tx, subscriptionId: string) {
+    await tx.$queryRaw`SELECT id FROM member_subscriptions WHERE id = ${subscriptionId}::uuid FOR UPDATE`;
+    return tx.memberSubscription.findUniqueOrThrow({ where: { id: subscriptionId } });
+  }
+
   private async recompute(tx: Tx, subscriptionId: string) {
     const sub = await tx.memberSubscription.findUniqueOrThrow({ where: { id: subscriptionId } });
     const [all, verified] = await Promise.all([
@@ -240,6 +250,7 @@ export class SubscriptionsService {
     const requireVerification = await this.settings.get(
       sub.tenantId,
       'payments.require_verification',
+      tx,
     );
     return tx.memberSubscription.update({
       where: { id: subscriptionId },
@@ -275,6 +286,7 @@ export class SubscriptionsService {
         'Someone other than the person who recorded a payment must verify it',
       );
     const result = await db.$transaction(async (tx) => {
+      await this.lock(tx, payment.memberSubscriptionId);
       const res = await tx.subscriptionPayment.updateMany({
         where: { id: paymentId, verifiedAt: null, voidedAt: null },
         data: { verifiedAt: new Date(), verifiedBy: actor.userId },
@@ -316,6 +328,8 @@ export class SubscriptionsService {
 
     const run = () =>
       db.$transaction(async (tx) => {
+        if ((await this.lock(tx, subscriptionId)).status === 'waived')
+          throw conflict('SUBSCRIPTION_WAIVED', 'This subscription was waived');
         const payment = await tx.subscriptionPayment.create({
           data: {
             tenantId: actor.tenantId!,
@@ -375,10 +389,14 @@ export class SubscriptionsService {
     if (!payment) throw notFound('Payment');
     if (payment.voidedAt) throw conflict('ALREADY_VOIDED', 'This payment is already voided');
     const result = await db.$transaction(async (tx) => {
-      const voided = await tx.subscriptionPayment.update({
-        where: { id: paymentId },
+      await this.lock(tx, payment.memberSubscriptionId);
+      const res = await tx.subscriptionPayment.updateMany({
+        where: { id: paymentId, voidedAt: null },
         data: { voidedAt: new Date(), voidedBy: actor.userId, voidReason: reason },
       });
+      if (res.count !== 1)
+        throw conflict('PAYMENT_CHANGED_CONCURRENTLY', 'The payment was changed meanwhile');
+      const voided = await tx.subscriptionPayment.findUniqueOrThrow({ where: { id: paymentId } });
       const subscription = await this.recompute(tx, payment.memberSubscriptionId);
       await this.audit.record(tx, actor, {
         action: 'payment.void',
@@ -401,6 +419,7 @@ export class SubscriptionsService {
     const sub = await db.memberSubscription.findUnique({ where: { id: subscriptionId } });
     if (!sub) throw notFound('Subscription');
     return db.$transaction(async (tx) => {
+      await this.lock(tx, subscriptionId);
       const updated = await tx.memberSubscription.update({
         where: { id: subscriptionId },
         data: { status: 'waived', waiveReason: reason },

@@ -565,9 +565,15 @@ export class BreakfastService {
   }
 
   // ---------- payments ----------
-  private async recompute(tx: Tx, ticketId: string) {
-    // Lock the ticket row so concurrent payments on it serialise their totals.
+  /**
+   * Lock the ticket row so concurrent payments on it serialise their totals. Call it before
+   * inserting a payment: the insert shares a lock on this row, and upgrading later deadlocks.
+   */
+  private async lock(tx: Tx, ticketId: string) {
     await tx.$queryRaw`SELECT id FROM breakfast_tickets WHERE id = ${ticketId}::uuid FOR UPDATE`;
+  }
+
+  private async recompute(tx: Tx, ticketId: string) {
     const t = await tx.breakfastTicket.findUniqueOrThrow({ where: { id: ticketId } });
     const [all, verified] = await Promise.all([
       tx.ticketPayment.aggregate({
@@ -584,6 +590,7 @@ export class BreakfastService {
     const requireVerification = await this.settings.get(
       t.tenantId,
       'payments.require_verification',
+      tx,
     );
     const updated = await tx.breakfastTicket.update({
       where: { id: ticketId },
@@ -619,6 +626,7 @@ export class BreakfastService {
 
     const run = () =>
       db.$transaction(async (tx) => {
+        await this.lock(tx, ticketId);
         const payment = await tx.ticketPayment.create({
           data: {
             tenantId: actor.tenantId!,
@@ -676,6 +684,7 @@ export class BreakfastService {
     if (!payment) throw notFound('Payment');
     if (payment.voidedAt) throw conflict('ALREADY_VOIDED', 'This payment is already voided');
     const result = await db.$transaction(async (tx) => {
+      await this.lock(tx, payment.breakfastTicketId);
       const res = await tx.ticketPayment.updateMany({
         where: { id: paymentId, voidedAt: null },
         data: { voidedAt: new Date(), voidedBy: actor.userId, voidReason: reason },
@@ -715,6 +724,7 @@ export class BreakfastService {
         'Someone other than the person who recorded a payment must verify it',
       );
     const result = await db.$transaction(async (tx) => {
+      await this.lock(tx, payment.breakfastTicketId);
       const res = await tx.ticketPayment.updateMany({
         where: { id: paymentId, verifiedAt: null, voidedAt: null },
         data: { verifiedAt: new Date(), verifiedBy: actor.userId },

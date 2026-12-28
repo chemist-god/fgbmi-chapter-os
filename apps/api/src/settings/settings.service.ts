@@ -13,6 +13,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { notFound } from '../common/errors';
+import type { Tx } from '../prisma/tenant-scope';
 import type { Actor } from '../policy/policy';
 import {
   recomputeAllSubscriptionStatuses,
@@ -31,9 +32,12 @@ export class SettingsService {
   /**
    * Every setting for a chapter: stored values over catalogue defaults. A stored value that no
    * longer passes its schema (the catalogue tightened) falls back to the default.
+   * Inside a transaction pass `tx`: a second pooled connection could deadlock a busy pool.
    */
-  async getAll(tenantId: string): Promise<ChapterSettings> {
-    const rows = await this.prisma.forTenant(tenantId).chapterSetting.findMany();
+  async getAll(tenantId: string, tx?: Tx): Promise<ChapterSettings> {
+    const rows = await (tx ?? this.prisma.forTenant(tenantId)).chapterSetting.findMany({
+      where: { tenantId },
+    });
     const out = defaultChapterSettings() as Record<ChapterSettingKey, unknown>;
     for (const row of rows) {
       if (!isKey(row.key)) continue;
@@ -43,8 +47,12 @@ export class SettingsService {
     return out as ChapterSettings;
   }
 
-  async get<K extends ChapterSettingKey>(tenantId: string, key: K): Promise<ChapterSettings[K]> {
-    return (await this.getAll(tenantId))[key];
+  async get<K extends ChapterSettingKey>(
+    tenantId: string,
+    key: K,
+    tx?: Tx,
+  ): Promise<ChapterSettings[K]> {
+    return (await this.getAll(tenantId, tx))[key];
   }
 
   async view(actor: Actor): Promise<SettingsView> {
