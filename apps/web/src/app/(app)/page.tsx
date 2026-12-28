@@ -51,13 +51,16 @@ function Stat({
   label,
   value,
   sub,
+  money,
 }: {
   label: string;
   value: React.ReactNode;
   sub?: React.ReactNode;
+  /** An amount: full width on phones, where half a row is too narrow for one. */
+  money?: boolean;
 }) {
   return (
-    <Card className="p-4">
+    <Card className={money ? 'col-span-2 p-4 sm:col-span-1' : 'p-4'}>
       <p className="text-sm text-ink-muted">{label}</p>
       <p className="mt-1 text-2xl font-semibold tabular-nums text-ink sm:text-3xl">{value}</p>
       {sub && <p className="mt-1 text-xs text-ink-muted">{sub}</p>}
@@ -117,6 +120,7 @@ function DuesStats({ w, currency }: { w: DuesWidget; currency: string }) {
         sub={`${formatMoney(w.paidMinor, currency)} of ${formatMoney(w.dueMinor, currency)} owed so far`}
       />
       <Stat
+        money
         label="Dues outstanding"
         value={formatMoney(w.outstandingMinor, currency)}
         sub={`${w.outstandingCount} unpaid or part-paid · ${w.pendingVerificationCount} awaiting verification`}
@@ -150,7 +154,7 @@ function AttendanceStats({ w }: { w: AttendanceWidget }) {
 
 function AttendanceSection({ w }: { w: AttendanceWidget }) {
   return (
-    <div className="grid gap-5 lg:grid-cols-3 lg:items-start">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 lg:items-start">
       <Card className="lg:col-span-2">
         <CardHeader
           title="Attendance trend"
@@ -305,16 +309,19 @@ function FinanceStats({ w, currency }: { w: FinanceWidget; currency: string }) {
   return (
     <>
       <Stat
+        money
         label="Recorded income this month"
         value={formatMoney(w.monthToDate.incomeMinor, currency)}
         sub={`Year to date ${formatMoney(w.yearToDate.incomeMinor, currency)}`}
       />
       <Stat
+        money
         label="Recorded expenses this month"
         value={formatMoney(w.monthToDate.expenseMinor, currency)}
         sub={`Year to date ${formatMoney(w.yearToDate.expenseMinor, currency)}`}
       />
       <Stat
+        money
         label="Net recorded this month"
         value={formatMoney(w.monthToDate.netMinor, currency)}
         sub={`Year to date ${formatMoney(w.yearToDate.netMinor, currency)}`}
@@ -384,7 +391,7 @@ function ExecutiveView({ d }: { d: ExecutiveDashboard }) {
         </div>
       )}
       {d.attendance && <AttendanceSection w={d.attendance} />}
-      <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3 lg:items-start">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 lg:items-start">
         {d.breakfast && <BreakfastCard w={d.breakfast} currency={cur} />}
         {d.followUps && <FollowUpsCard w={d.followUps} />}
         {d.tasks && <TasksCard w={d.tasks} />}
@@ -403,7 +410,7 @@ function MembershipView({ d }: { d: MembershipDashboard }) {
       </Grid>
       {d.attendance && <AttendanceSection w={d.attendance} />}
       {d.followUps && (
-        <div className="grid gap-5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <FollowUpsCard w={d.followUps} />
         </div>
       )}
@@ -419,7 +426,7 @@ function FinanceView({ d }: { d: FinanceDashboard }) {
       <Grid>
         <FinanceStats w={d.finance} currency={cur} />
       </Grid>
-      <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start">
         <Card>
           <CardHeader title="By month" description="Last 12 months, recorded entries" />
           <TotalsTable rows={d.byMonth} currency={cur} label="Month" />
@@ -429,7 +436,7 @@ function FinanceView({ d }: { d: FinanceDashboard }) {
           <TotalsTable rows={d.byCategory} currency={cur} label="Category" />
         </Card>
       </div>
-      <div className="grid gap-5 md:grid-cols-2 lg:items-start">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:items-start">
         {d.dues && (
           <Grid>
             <DuesStats w={d.dues} currency={cur} />
@@ -471,7 +478,7 @@ function MeView({ d }: { d: MemberDashboard }) {
           sub={`${d.followUps.overdue} overdue`}
         />
       </Grid>
-      <div className="grid gap-5 md:grid-cols-2 md:items-start">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:items-start">
         <Card>
           <CardHeader title="Coming up" />
           {d.upcoming.length ? (

@@ -105,7 +105,7 @@ export default function FinancePage() {
           <Figure label="Recorded income" value={t.incomeMinor} />
           <Figure label="Recorded expenses" value={t.expenseMinor} />
           <Figure label="Net recorded" value={t.netMinor} />
-          <Card className="p-4">
+          <Card className="col-span-2 p-4 sm:col-span-1">
             <p className="text-sm text-ink-muted">Payments recorded elsewhere</p>
             <p className="mt-1 text-sm tabular-nums">
               Dues {formatMoney(summary.data.receipts.duesMinor)}
@@ -234,7 +234,7 @@ export default function FinancePage() {
 
 function Figure({ label, value }: { label: string; value: number }) {
   return (
-    <Card className="p-4">
+    <Card className="col-span-2 p-4 sm:col-span-1">
       <p className="text-sm text-ink-muted">{label}</p>
       <p className="mt-1 text-2xl font-semibold tabular-nums">{formatMoney(value)}</p>
     </Card>

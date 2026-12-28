@@ -54,7 +54,7 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
   return (
     <div>
       <dt className="text-xs uppercase tracking-wide text-ink-muted">{label}</dt>
-      <dd className="mt-0.5 text-sm text-ink">{children || '—'}</dd>
+      <dd className="mt-0.5 break-words text-sm text-ink">{children || '—'}</dd>
     </div>
   );
 }
@@ -264,7 +264,7 @@ export default function MemberPage({ params }: { params: Promise<{ id: string }>
         </Card>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {can('subscriptions.read') && (
           <Card>
             <CardHeader title="Dues" />

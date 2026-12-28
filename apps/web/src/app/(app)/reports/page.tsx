@@ -101,7 +101,7 @@ export default function ReportsPage() {
         title="Reports"
         description="Preview on screen, then download as CSV or Excel. Every report run is recorded in the audit log."
       />
-      <div className="grid gap-5 lg:grid-cols-[18rem_1fr]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[18rem_1fr]">
         <Card className="h-fit">
           <ul className="divide-y divide-line">
             {catalogue.data.map((r) => (

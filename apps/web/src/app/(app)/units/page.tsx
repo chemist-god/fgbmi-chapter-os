@@ -141,7 +141,7 @@ export default function UnitsPage() {
         title="Units & roles"
         description="Departments and their teams. A lead can create sub-units and assign people within their own unit."
       />
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <Card className="p-2">
           {tree.isLoading ? (
             <Skeleton className="h-64" />

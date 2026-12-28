@@ -121,7 +121,7 @@ export default function SubscriptionsPage() {
       {t && (
         <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {(['paid', 'partial', 'unpaid'] as const).map((s) => (
-            <Card key={s} className="p-4">
+            <Card key={s} className={s === 'unpaid' ? 'col-span-2 p-4 sm:col-span-1' : 'p-4'}>
               <p className="text-sm text-ink-muted">{SUBSCRIPTION_STATUS_LABELS[s]}</p>
               <p className="mt-1 text-3xl font-semibold tabular-nums">{t[s] ?? 0}</p>
               {s === 'unpaid' && (t.pending_verification ?? 0) > 0 && (
@@ -131,7 +131,8 @@ export default function SubscriptionsPage() {
               )}
             </Card>
           ))}
-          <Card className="p-4">
+          {/* Full width on phones: a money total can be wider than half of a 360 px screen. */}
+          <Card className="col-span-2 p-4 sm:col-span-1">
             <p className="text-sm text-ink-muted">Recorded</p>
             <p className="mt-1 text-2xl font-semibold tabular-nums">{formatMoney(t.paidMinor)}</p>
             <p className="text-xs text-ink-muted">

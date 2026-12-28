@@ -69,7 +69,7 @@ export default function MyProfilePage() {
         </div>
       </Card>
 
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         <Card>
           <CardHeader title="My dues" />
           {subs.data?.length ? (
@@ -124,7 +124,7 @@ export default function MyProfilePage() {
           ].map(([k, v]) => (
             <div key={k}>
               <dt className="text-xs uppercase tracking-wide text-ink-muted">{k}</dt>
-              <dd className="mt-0.5 text-sm">{v}</dd>
+              <dd className="mt-0.5 break-words text-sm">{v}</dd>
             </div>
           ))}
         </dl>

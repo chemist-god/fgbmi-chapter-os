@@ -109,7 +109,7 @@ export default function BreakfastEventPage({ params }: { params: Promise<{ id: s
         <Stat label="Tickets" value={e.counts.tickets} />
         <Stat label="Paid" value={e.counts.paid} />
         <Stat label="Not yet paid" value={e.counts.notPaid} tone="critical" />
-        <Card className="p-4">
+        <Card className="col-span-2 p-4 sm:col-span-1">
           <p className="text-sm text-ink-muted">Recorded</p>
           <p className="mt-1 text-2xl font-semibold tabular-nums">
             {formatMoney(e.totals.paidMinor)}
