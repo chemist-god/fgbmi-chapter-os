@@ -107,6 +107,7 @@ model Session {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([familyId])
+  @@index([userId])
   @@map("sessions")
 }
 
@@ -124,6 +125,7 @@ model Invitation {
 
   member Member @relation(fields: [memberId], references: [id])
 
+  @@index([tenantId, memberId])
   @@map("invitations")
 }
 
@@ -445,6 +447,7 @@ model SubscriptionPayment {
 
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, memberSubscriptionId])
+  @@index([tenantId, paidAt])
   @@map("subscription_payments")
 }
 
@@ -567,21 +570,23 @@ enum FilePurpose {
   finance_attachment
 }
 
-/// Uploaded files. Bytes live in the storage driver (local disk by default) under storageKey;
+/// Uploaded files. Bytes live in the storage driver (local disk or Cloudinary) under storageKey;
 /// this row is the only way to reach them. Deleting a file removes the bytes and sets deletedAt.
 model StoredFile {
-  id          String      @id @default(uuid()) @db.Uuid
-  tenantId    String      @map("tenant_id") @db.Uuid
-  purpose     FilePurpose
-  storageKey  String      @unique @map("storage_key")
-  contentType String      @map("content_type")
-  sizeBytes   Int         @map("size_bytes")
-  width       Int?
-  height      Int?
-  sha256      String
-  createdBy   String?     @map("created_by") @db.Uuid
-  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  deletedAt   DateTime?   @map("deleted_at") @db.Timestamptz(3)
+  id             String      @id @default(uuid()) @db.Uuid
+  tenantId       String      @map("tenant_id") @db.Uuid
+  purpose        FilePurpose
+  storageKey     String      @unique @map("storage_key")
+  contentType    String      @map("content_type")
+  sizeBytes      Int         @map("size_bytes")
+  width          Int?
+  height         Int?
+  sha256         String
+  createdBy      String?     @map("created_by") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt      DateTime?   @map("deleted_at") @db.Timestamptz(3)
+  /// Set once the bytes are gone from storage; until then the daily job retries the removal.
+  bytesRemovedAt DateTime?   @map("bytes_removed_at") @db.Timestamptz(3)
 
   tenant       Tenant        @relation(fields: [tenantId], references: [id])
   photoOf      Member?       @relation("MemberPhoto")
