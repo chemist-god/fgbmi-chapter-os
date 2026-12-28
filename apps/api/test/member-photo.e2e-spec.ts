@@ -3,6 +3,7 @@ import { join } from 'path';
 import sharp from 'sharp';
 import request from 'supertest';
 import { FilesService } from '../src/files/files.service';
+import type { StorageDriver } from '../src/files/storage';
 import { makeChapter, setup, teardown, TestContext, uniquePhone } from './helpers';
 
 const photo = (w = 1200, h = 1600) =>
@@ -131,6 +132,43 @@ describe('Member photos and file storage (M1)', () => {
       (await ctx.prisma.member.findUniqueOrThrow({ where: { id: m.id } })).photoFileId,
     ).toBeNull();
     expect(stored(file.storageKey)).toBe(false);
+  });
+
+  it('says so when storage is down, and leaves no half-saved photo', async () => {
+    const m = await newMember();
+    const { storage } = files as unknown as { storage: StorageDriver };
+    const outage = () => Promise.reject(new Error('storage is down'));
+    const put = jest.spyOn(storage, 'put').mockImplementation(outage);
+    const res = await upload(a.membershipLead.agent, m.id, await photo()).expect(503);
+    put.mockRestore();
+    expect(res.body.error.code).toBe('STORAGE_UNAVAILABLE');
+    const row = await ctx.prisma.member.findUniqueOrThrow({ where: { id: m.id } });
+    expect(row.photoFileId).toBeNull();
+
+    await upload(a.membershipLead.agent, m.id, await photo()).expect(200);
+    const read = jest.spyOn(storage, 'read').mockImplementation(outage);
+    await a.membershipLead.agent.get(`/api/v1/members/${m.id}/photo`).expect(503);
+    read.mockRestore();
+  });
+
+  it('retries removing a deleted photo until storage has really let go of it', async () => {
+    const m = await newMember();
+    await upload(a.membershipLead.agent, m.id, await photo()).expect(200);
+    const id = (await ctx.prisma.member.findUniqueOrThrow({ where: { id: m.id } })).photoFileId!;
+    const file = () => ctx.prisma.storedFile.findUniqueOrThrow({ where: { id } });
+    const { storage } = files as unknown as { storage: StorageDriver };
+    const remove = jest
+      .spyOn(storage, 'remove')
+      .mockImplementation(() => Promise.reject(new Error('storage is down')));
+    await a.membershipLead.agent.delete(`/api/v1/members/${m.id}/photo`).expect(200);
+    remove.mockRestore();
+    const { storageKey, bytesRemovedAt } = await file();
+    expect(bytesRemovedAt).toBeNull();
+    expect(stored(storageKey)).toBe(true);
+
+    await files.removeDeletedBytes();
+    expect(stored(storageKey)).toBe(false);
+    expect((await file()).bytesRemovedAt).not.toBeNull();
   });
 
   it('serves signed links without a login until they expire, and nothing else', async () => {
