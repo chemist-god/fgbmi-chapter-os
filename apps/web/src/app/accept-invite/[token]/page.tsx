@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { acceptInvitationSchema } from '@chapter-os/shared';
 import { api } from '@/lib/api';
 import { formatPhone } from '@/lib/format';
-import { Button, Card, ErrorNote, Field, Input, Skeleton } from '@/components/ui';
+import { Button, Card, ErrorNote, Field, PasswordInput, Skeleton } from '@/components/ui';
 
 const schema = acceptInvitationSchema
   .extend({ confirm: z.string() })
@@ -87,9 +87,8 @@ export default function AcceptInvitePage({ params }: { params: Promise<{ token: 
               htmlFor="password"
               error={form.formState.errors.password?.message}
             >
-              <Input
+              <PasswordInput
                 id="password"
-                type="password"
                 autoComplete="new-password"
                 {...form.register('password')}
               />
@@ -99,9 +98,8 @@ export default function AcceptInvitePage({ params }: { params: Promise<{ token: 
               htmlFor="confirm"
               error={form.formState.errors.confirm?.message}
             >
-              <Input
+              <PasswordInput
                 id="confirm"
-                type="password"
                 autoComplete="new-password"
                 {...form.register('confirm')}
               />

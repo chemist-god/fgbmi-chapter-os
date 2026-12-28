@@ -7,7 +7,19 @@ import { useForm } from 'react-hook-form';
 import { useQueryClient } from '@tanstack/react-query';
 import { loginSchema, type LoginInput } from '@chapter-os/shared';
 import { api, ApiError } from '@/lib/api';
-import { Button, Card, Field, Input } from '@/components/ui';
+import { Button, Card, Field, Input, PasswordInput } from '@/components/ui';
+
+/** Only paths inside this app; browsers read "//host" and "/\\host" as another website. */
+const safeNext = (next: string | null) => (next && /^\/(?![/\\])/.test(next) ? next : '/');
+
+function loginError(e: unknown): string {
+  if (!(e instanceof ApiError))
+    return 'Could not reach the server. Check your connection and try again.';
+  if (e.code === 'RATE_LIMITED') return 'Too many attempts. Please wait 15 minutes and try again.';
+  if (e.status === 401) return 'Phone/email or password is incorrect.';
+  if (e.status >= 500) return 'Chapter OS is not available right now. Please try again shortly.';
+  return e.message;
+}
 
 function LoginForm() {
   const router = useRouter();
@@ -21,16 +33,9 @@ function LoginForm() {
     try {
       await api('/auth/login', { method: 'POST', body: values });
       queryClient.clear();
-      const next = params.get('next');
-      router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
+      router.replace(safeNext(params.get('next')));
     } catch (e) {
-      setError(
-        e instanceof ApiError && e.code === 'RATE_LIMITED'
-          ? 'Too many attempts. Please wait 15 minutes and try again.'
-          : e instanceof ApiError && e.status === 401
-            ? 'Phone/email or password is incorrect.'
-            : 'Could not reach the server. Check your connection and try again.',
-      );
+      setError(loginError(e));
     }
   }
 
@@ -48,9 +53,8 @@ function LoginForm() {
         />
       </Field>
       <Field label="Password" htmlFor="password" error={errors.password?.message}>
-        <Input
+        <PasswordInput
           id="password"
-          type="password"
           autoComplete="current-password"
           aria-invalid={!!errors.password}
           {...form.register('password')}

@@ -27,7 +27,13 @@ let refreshing: Promise<boolean> | null = null;
 
 async function refreshSession(): Promise<boolean> {
   refreshing ??= fetch('/api/v1/auth/refresh', { method: 'POST', credentials: 'same-origin' })
-    .then((r) => r.ok)
+    .then(async (r) => {
+      if (r.ok) return true;
+      const body = (await r.json().catch(() => null)) as { error?: { code?: string } } | null;
+      // Another tab is renewing the session; give its new cookies a moment to arrive.
+      if (body?.error?.code === 'REFRESH_RACE') await new Promise((done) => setTimeout(done, 500));
+      return false;
+    })
     .catch(() => false)
     .finally(() => setTimeout(() => (refreshing = null), 0));
   return refreshing;

@@ -7,8 +7,8 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { Loader2, X } from 'lucide-react';
-import { forwardRef } from 'react';
+import { Eye, EyeOff, Loader2, X } from 'lucide-react';
+import { forwardRef, useState } from 'react';
 import {
   SUBSCRIPTION_STATUS_LABELS,
   TICKET_STATUS_LABELS,
@@ -72,6 +72,37 @@ export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTML
   ),
 );
 Input.displayName = 'Input';
+
+/** A password box that can be shown while typing, so a stray character is easy to spot. */
+export const PasswordInput = forwardRef<
+  HTMLInputElement,
+  Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>
+>(({ className, ...props }, ref) => {
+  const [shown, setShown] = useState(false);
+  const Icon = shown ? EyeOff : Eye;
+  return (
+    <div className="relative">
+      <Input
+        ref={ref}
+        type={shown ? 'text' : 'password'}
+        className={cn('pr-11', className)}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        {...props}
+      />
+      <button
+        type="button"
+        onClick={() => setShown((s) => !s)}
+        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+      >
+        <Icon className="h-4 w-4" aria-hidden />
+        <span className="sr-only">{shown ? 'Hide password' : 'Show password'}</span>
+      </button>
+    </div>
+  );
+});
+PasswordInput.displayName = 'PasswordInput';
 
 export const Select = forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
   ({ className, ...props }, ref) => (
