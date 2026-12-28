@@ -7,7 +7,8 @@ any managed Postgres and Node host.
 ## 1. Deploy
 
 1. Set the environment: `DATABASE_URL`, `JWT_SECRET` (≥ 32 characters), `WEB_ORIGIN`,
-   `COOKIE_SECURE=true`, `STORAGE_DIR`, and `API_URL` for the web app. Never commit secrets.
+   `COOKIE_SECURE=true`, `STORAGE_DRIVER` (see §1a), and `API_URL` for the web app. Never commit
+   secrets. The API refuses to start and lists the problems if something is missing or unsafe.
 2. The database user in `DATABASE_URL` owns the tables. On the first deploy it must be allowed to
    create the cluster-wide role `chapter_app` (`CREATEROLE`). Otherwise a DBA runs
    `CREATE ROLE chapter_app NOLOGIN; GRANT chapter_app TO <app user>;` beforehand (DL-075).
@@ -18,6 +19,26 @@ any managed Postgres and Node host.
 5. Check `GET /api/v1/health` returns 200.
 
 Never run `db:seed` or `db:reset` in production.
+
+### 1a. File storage (Cloudinary)
+
+Answer Q29 before storing real members' photos. Then, on the API server only:
+
+1. In the Cloudinary dashboard, open API Keys and copy the cloud name, API key and API secret.
+2. Set `STORAGE_DRIVER=cloudinary`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`,
+   `CLOUDINARY_API_SECRET`, and a different `CLOUDINARY_FOLDER` for each environment.
+3. Restart the API. Upload a member photo and a PDF receipt, open both, then remove the photo.
+
+Files uploaded while on `local` stay on that disk; switching does not move them.
+
+### 1b. Proxies and rate limits
+
+Login limits count attempts per visitor address, which the API reads from the proxies in front of
+it. `TRUST_PROXY_HOPS` is how many of them to trust (default 1). With web on Vercel and the API on
+another host, requests pass two (Vercel, then the API host): with 1, all visitors can look like a
+few Vercel addresses and share one limit. Set 2 only if the API cannot be reached directly from
+the internet, because a direct caller could then invent an address. The limit per phone/email does
+not depend on this.
 
 ## 2. Backups and the restore drill
 
@@ -42,7 +63,8 @@ predates the latest migration.
 The API deletes data past its retention period once a day (DL-078; periods in
 [PRIVACY_AND_RETENTION.md](PRIVACY_AND_RETENTION.md)): sessions 90 days after expiry or logout,
 failed-login records after 24 hours, unfinished imports after 30 days, and raw import rows 30 days
-after commit or undo. The result is logged as `purged {...}` under `Retention`. With several API
+after commit or undo. It also retries removing deleted files from storage (DL-081). The result is
+logged as `purged {...}` under `Retention`. With several API
 instances, set `RETENTION_JOB=off` on all but one (running it twice is harmless). To run it by
 hand: `pnpm --filter @chapter-os/api db:purge`. It never touches members, money records or the
 audit log.

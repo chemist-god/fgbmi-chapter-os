@@ -419,6 +419,7 @@ erDiagram
         uuid tenant_id
         enum purpose "member_photo (finance_attachment planned M5)"
         string storage_key UK
+        timestamptz bytes_removed_at
         string content_type
         int size_bytes
         int width

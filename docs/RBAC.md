@@ -90,6 +90,9 @@ Role names are placeholders until Q7 is answered (DL-062). Renaming is a data ch
 | `dashboard.executive`                                                   |  ✓   |  ✓  |     |     |     |     |     |     |
 | `dashboard.membership`                                                  |  ✓   |     |  ✓  |     |     |     |     |     |
 
+`users.invite` is limited: nobody can create a set-password link for a member who holds a permission
+they do not have themselves (DL-080).
+
 The President and Vice President **see** everything but **record** nothing by default (Brief-2 §4
 B: "view"). The Secretary's executive dashboard omits finance widgets (DL-064).
 
