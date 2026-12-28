@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Retention periods (DL-078; docs/PRIVACY_AND_RETENTION.md). Defaults pending Q28. */
@@ -18,6 +19,8 @@ export interface PurgeResult {
   loginFailures: number;
   importRowsCleared: number;
   abandonedImports: number;
+  /** Deleted files whose bytes could not be removed at the time and now are. */
+  filesRemoved: number;
 }
 
 /**
@@ -29,7 +32,10 @@ export class RetentionService implements OnApplicationBootstrap, OnModuleDestroy
   private timer?: NodeJS.Timeout;
   private readonly log = new Logger('Retention');
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly files: FilesService,
+  ) {}
 
   onApplicationBootstrap() {
     if (process.env.NODE_ENV === 'test' || process.env.RETENTION_JOB === 'off') return;
@@ -71,11 +77,13 @@ export class RetentionService implements OnApplicationBootstrap, OnModuleDestroy
         where: { status: { in: ['uploaded', 'previewed'] }, createdAt: { lt: importCut } },
       }),
     ]);
+    const filesRemoved = await this.files.removeDeletedBytes();
     return {
       sessions: sessions.count,
       loginFailures: loginFailures.count,
       importRowsCleared,
       abandonedImports: abandonedImports.count,
+      filesRemoved,
     };
   }
 }

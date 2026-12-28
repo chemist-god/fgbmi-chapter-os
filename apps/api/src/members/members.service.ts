@@ -116,21 +116,21 @@ export class MembersService {
     const m = await this.findOrThrow(actor, id);
     if (m.erasedAt) throw conflict('MEMBER_ERASED', 'This member was erased');
     const image = await processPhoto(upload.buffer);
-    let newKey: string | undefined;
     let oldKey: string | undefined;
+    // Upload before the transaction: a slow provider must not hold a database connection.
+    const stored = await this.files.store({
+      tenantId: m.tenantId,
+      purpose: 'member_photo',
+      body: image.body,
+      contentType: 'image/jpeg',
+      extension: 'jpg',
+      width: image.width,
+      height: image.height,
+      createdBy: actor.userId,
+    });
     try {
       const updated = await this.db(actor).$transaction(async (tx) => {
-        const file = await this.files.create(tx, {
-          tenantId: m.tenantId,
-          purpose: 'member_photo',
-          body: image.body,
-          contentType: 'image/jpeg',
-          extension: 'jpg',
-          width: image.width,
-          height: image.height,
-          createdBy: actor.userId,
-        });
-        newKey = file.storageKey;
+        const file = await this.files.record(tx, stored);
         // Compare-and-set on the old photo id, so two simultaneous uploads can't both win.
         const res = await tx.member.updateMany({
           where: { id, photoFileId: m.photoFileId },
@@ -151,7 +151,7 @@ export class MembersService {
       if (oldKey) await this.files.discard(oldKey);
       return toDetail(updated, actor);
     } catch (e) {
-      if (newKey) await this.files.discard(newKey);
+      await this.files.discard(stored.storageKey);
       throw e;
     }
   }
@@ -295,6 +295,7 @@ export class MembersService {
 
     const updated = await this.db(actor).$transaction(async (tx) => {
       const m = await tx.member.update({ where: { id }, data });
+      if (before.userId) await this.syncLogin(tx, before.userId, before, m);
       const d = diff(before as unknown as Record<string, unknown>, data as Record<string, unknown>);
       if (d.changed) {
         await this.audit.record(tx, actor, {
@@ -313,6 +314,38 @@ export class MembersService {
       entityId: id,
     });
     return toDetail(updated, actor);
+  }
+
+  /** People log in with the phone or email on their record, so a change there moves the login. */
+  private async syncLogin(
+    tx: Tx,
+    userId: string,
+    before: { phone: string | null; email: string | null },
+    after: { phone: string | null; email: string | null },
+  ) {
+    const change: { phone?: string | null; email?: string | null } = {};
+    if (after.phone !== before.phone) change.phone = after.phone;
+    if (after.email !== before.email) change.email = after.email;
+    if (!Object.keys(change).length) return;
+    const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+    const next = { phone: user.phone, email: user.email, ...change };
+    if (!next.phone && !next.email)
+      throw conflict(
+        'LOGIN_NEEDS_IDENTIFIER',
+        'This member logs in with these details; keep a phone number or an email',
+      );
+    const taken = await tx.user.findFirst({
+      where: {
+        id: { not: userId },
+        OR: [
+          ...(change.phone ? [{ phone: change.phone }] : []),
+          ...(change.email ? [{ email: change.email }] : []),
+        ],
+      },
+    });
+    if (taken)
+      throw conflict('IDENTIFIER_IN_USE', 'This phone or email is already used by another login');
+    await tx.user.update({ where: { id: userId }, data: change });
   }
 
   /**
@@ -436,7 +469,7 @@ export class MembersService {
   async export(actor: Actor, id: string) {
     const m = await this.findOrThrow(actor, id);
     const db = this.db(actor);
-    const [attendance, subscriptions, cards] = await Promise.all([
+    const [attendance, subscriptions, cards, tickets, statuses] = await Promise.all([
       db.attendanceRecord.findMany({
         where: { memberId: id, deletedAt: null },
         include: { meeting: true },
@@ -446,6 +479,14 @@ export class MembersService {
         include: { payments: true, plan: true },
       }),
       db.membershipCard.findMany({ where: { memberId: id } }),
+      db.breakfastTicket.findMany({
+        where: { memberId: id },
+        include: { payments: true, ticketType: true, event: { include: { meeting: true } } },
+      }),
+      db.membershipStatusHistory.findMany({
+        where: { memberId: id },
+        orderBy: { createdAt: 'asc' },
+      }),
     ]);
     await db.$transaction((tx) =>
       this.audit.record(tx, actor, { action: 'member.export', entityType: 'member', entityId: id }),
@@ -475,6 +516,24 @@ export class MembersService {
         cardNumber: c.cardNumber,
         status: c.status,
         issuedAt: dateOut(c.issuedAt),
+      })),
+      breakfastTickets: tickets.map((t) => ({
+        date: dateOut(t.event.meeting.meetingDate),
+        ticketType: t.ticketType.name,
+        amountDueMinor: t.amountDueMinor,
+        status: t.status,
+        payments: t.payments.map((p) => ({
+          amountMinor: p.amountMinor,
+          method: p.method,
+          paidAt: p.paidAt,
+          voided: !!p.voidedAt,
+        })),
+      })),
+      statusHistory: statuses.map((h) => ({
+        from: h.fromStatus,
+        to: h.toStatus,
+        effectiveDate: dateOut(h.effectiveDate),
+        reason: h.reason,
       })),
     };
   }

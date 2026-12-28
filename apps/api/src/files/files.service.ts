@@ -1,12 +1,13 @@
 import { Injectable, Logger, StreamableFile } from '@nestjs/common';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'crypto';
 import sharp from 'sharp';
-import type { FilePurpose, StoredFile } from '@prisma/client';
+import type { FilePurpose, Prisma, StoredFile } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { Tx } from '../prisma/tenant-scope';
 import { config } from '../common/config';
 import { AppError, badRequest, notFound } from '../common/errors';
-import { LocalDiskStorage, StorageDriver } from './storage';
+import { CloudinaryStorage } from './cloudinary-storage';
+import { LocalDiskStorage, StorageDriver, StoredObjectMissing } from './storage';
 
 /** Largest upload accepted before processing (phone cameras produce 3–8 MB). */
 const EXTENSIONS: Record<string, string> = {
@@ -19,6 +20,9 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_FORMATS = new Set(['jpeg', 'png', 'webp', 'avif', 'heif']);
 const PHOTO_MAX_EDGE = 800;
 const PHOTO_MIN_EDGE = 100;
+
+const storageUnavailable = () =>
+  new AppError(503, 'STORAGE_UNAVAILABLE', 'File storage is not responding. Please try again.');
 
 export interface ProcessedImage {
   body: Buffer;
@@ -60,49 +64,71 @@ export async function processPhoto(input: Buffer): Promise<ProcessedImage> {
   }
 }
 
+/** The driver chosen by STORAGE_DRIVER. Adding a provider means one class and one case here. */
+export function createStorage(): StorageDriver {
+  switch (config.storageDriver) {
+    case 'cloudinary':
+      return new CloudinaryStorage(config.cloudinary);
+    case 'local':
+      return new LocalDiskStorage(config.storageDir);
+  }
+}
+
+export interface FileUpload {
+  tenantId: string;
+  purpose: FilePurpose;
+  body: Buffer;
+  contentType: string;
+  extension: string;
+  width?: number;
+  height?: number;
+  createdBy: string | null;
+}
+
+/** Bytes that are stored but not yet known to the database. */
+export type PendingFile = Prisma.StoredFileUncheckedCreateInput & { storageKey: string };
+
 @Injectable()
 export class FilesService {
   private readonly log = new Logger(FilesService.name);
   readonly storage: StorageDriver;
 
   constructor(private readonly prisma: PrismaService) {
-    this.storage = new LocalDiskStorage(config.storageDir);
+    this.storage = createStorage();
   }
 
   /**
-   * Write the bytes, then the row (inside the caller's transaction). If the transaction later
-   * fails, call `discard` with the returned key so no orphan bytes stay on disk.
+   * Step 1: upload the bytes, before any transaction (an upload can take seconds). Then `record`
+   * the result in the transaction; if that fails, `discard` the key so no orphan bytes remain.
    */
-  async create(
-    tx: Tx,
-    input: {
-      tenantId: string;
-      purpose: FilePurpose;
-      body: Buffer;
-      contentType: string;
-      extension: string;
-      width?: number;
-      height?: number;
-      createdBy: string | null;
-    },
-  ): Promise<StoredFile> {
+  async store(input: FileUpload): Promise<PendingFile> {
     const id = randomUUID();
     const storageKey = `${input.tenantId}/${input.purpose.replace('_', '-')}/${id}.${input.extension}`;
-    await this.storage.put(storageKey, input.body);
-    return tx.storedFile.create({
-      data: {
-        id,
-        tenantId: input.tenantId,
-        purpose: input.purpose,
-        storageKey,
-        contentType: input.contentType,
-        sizeBytes: input.body.length,
-        width: input.width ?? null,
-        height: input.height ?? null,
-        sha256: createHash('sha256').update(input.body).digest('hex'),
-        createdBy: input.createdBy,
-      },
-    });
+    try {
+      await this.storage.put(storageKey, input.body);
+    } catch (e) {
+      this.log.error(`Could not store ${storageKey}: ${(e as Error).message}`);
+      // A timed-out upload may still have arrived. Not awaited: the user is waiting for an answer.
+      void this.discard(storageKey);
+      throw storageUnavailable();
+    }
+    return {
+      id,
+      tenantId: input.tenantId,
+      purpose: input.purpose,
+      storageKey,
+      contentType: input.contentType,
+      sizeBytes: input.body.length,
+      width: input.width ?? null,
+      height: input.height ?? null,
+      sha256: createHash('sha256').update(input.body).digest('hex'),
+      createdBy: input.createdBy,
+    };
+  }
+
+  /** Step 2: the row, inside the caller's transaction. */
+  record(tx: Tx, file: PendingFile): Promise<StoredFile> {
+    return tx.storedFile.create({ data: file });
   }
 
   /** Mark a file deleted inside the caller's transaction. Remove the bytes after commit. */
@@ -110,21 +136,48 @@ export class FilesService {
     return tx.storedFile.update({ where: { id }, data: { deletedAt: new Date() } });
   }
 
-  /** Best-effort byte removal after commit; a failure leaves a file that `deletedAt` hides. */
-  async discard(storageKey: string): Promise<void> {
+  /**
+   * Remove the bytes after commit. A failure never reaches the user: the file is already hidden by
+   * `deletedAt`, and the daily retention job retries until `bytesRemovedAt` is set.
+   */
+  async discard(storageKey: string): Promise<boolean> {
     try {
       await this.storage.remove(storageKey);
+      await this.prisma.storedFile.updateMany({
+        where: { storageKey, deletedAt: { not: null } },
+        data: { bytesRemovedAt: new Date() },
+      });
+      return true;
     } catch (e) {
       this.log.warn(`Could not remove stored file ${storageKey}: ${(e as Error).message}`);
+      return false;
     }
+  }
+
+  /** Retry removals that failed earlier (an erased member's photo must really go). */
+  async removeDeletedBytes(limit = 200): Promise<number> {
+    const files = await this.prisma.storedFile.findMany({
+      where: { deletedAt: { not: null }, bytesRemovedAt: null },
+      orderBy: { deletedAt: 'asc' },
+      take: limit,
+      select: { storageKey: true },
+    });
+    let removed = 0;
+    for (const f of files) if (await this.discard(f.storageKey)) removed++;
+    return removed;
   }
 
   async open(file: StoredFile) {
     if (file.deletedAt) throw notFound('File');
     try {
       return await this.storage.read(file.storageKey);
-    } catch {
-      throw notFound('File');
+    } catch (e) {
+      if (e instanceof StoredObjectMissing) {
+        this.log.error(`Bytes are missing for file ${file.id}`);
+        throw notFound('File');
+      }
+      this.log.error(`Could not read file ${file.id}: ${(e as Error).message}`);
+      throw storageUnavailable();
     }
   }
 

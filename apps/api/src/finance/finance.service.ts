@@ -440,18 +440,17 @@ export class FinanceService {
       throw conflict('ATTACHMENT_EXISTS', 'This entry already has a receipt attached');
     if (e.voidedAt) throw conflict('ALREADY_VOIDED', 'This entry was voided');
     if (e.recordedBy !== actor.userId && !can(actor, 'finance_entries.correct')) throw forbidden();
-    let key: string | undefined;
+    const upload = await this.files.store({
+      tenantId: actor.tenantId!,
+      purpose: 'finance_attachment',
+      body: file.buffer,
+      contentType: kind.contentType,
+      extension: kind.extension,
+      createdBy: actor.userId,
+    });
     try {
       const updated = await db.$transaction(async (tx) => {
-        const stored = await this.files.create(tx, {
-          tenantId: actor.tenantId!,
-          purpose: 'finance_attachment',
-          body: file.buffer,
-          contentType: kind.contentType,
-          extension: kind.extension,
-          createdBy: actor.userId,
-        });
-        key = stored.storageKey;
+        const stored = await this.files.record(tx, upload);
         const res = await tx.financeEntry.updateMany({
           where: { id, attachmentFileId: null },
           data: { attachmentFileId: stored.id },
@@ -468,7 +467,7 @@ export class FinanceService {
       });
       return this.toRow(actor, updated);
     } catch (err) {
-      if (key) await this.files.discard(key);
+      await this.files.discard(upload.storageKey);
       throw err;
     }
   }
