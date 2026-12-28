@@ -31,6 +31,8 @@ const env = {
   // Every test logs in from the same machine.
   LOGIN_RATE_LIMIT: '1000',
   LOGIN_IDENTIFIER_LIMIT: '1000',
+  // Tests never touch a real Cloudinary account, whatever apps/api/.env says.
+  STORAGE_DRIVER: 'local',
   STORAGE_DIR: mkdtempSync(join(tmpdir(), 'chapter-os-e2e-')),
   LOG_FORMAT: 'json',
 };

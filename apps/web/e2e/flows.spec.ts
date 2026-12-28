@@ -14,6 +14,14 @@ test('login: a wrong password is refused, the right one opens the overview', asy
   await expectNoSidewaysScroll(page);
 });
 
+test('the overview and finance pages fit the screen', async ({ page }) => {
+  await login(page, 'president');
+  await expectNoSidewaysScroll(page);
+  await page.goto('/finance');
+  await expect(page.getByText('Net recorded')).toBeVisible();
+  await expectNoSidewaysScroll(page);
+});
+
 test('register a member', async ({ page }, info) => {
   const last = `E2e${tag(info)}`;
   await login(page, 'membershipLead');
