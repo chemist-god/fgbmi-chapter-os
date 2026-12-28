@@ -82,6 +82,23 @@ export function canAssignRole(actor: Actor, rolePermissions: string[], unitPath:
   return rolePermissions.every((p) => can(actor, p as Action, { unitPath }));
 }
 
+/** Members who have left the chapter cannot log in, whatever roles they still hold (DL-079). */
+export const LOGIN_BLOCKED_STATUSES = ['archived', 'transferred'] as const;
+
+/**
+ * Whoever creates an invitation or reset link can open it, so a link is as good as the account.
+ * The creator must already hold everything that account can do, or be allowed to assign any role
+ * (Presidency). Without this a department lead could reset the President's password (DL-080).
+ */
+export function canIssueLoginLink(
+  actor: Actor,
+  target: { isPlatformAdmin: boolean; grants: Pick<Grant, 'permission' | 'unitPath'>[] },
+): boolean {
+  if (target.isPlatformAdmin) return actor.isPlatformAdmin;
+  if (can(actor, 'roles.assign_any')) return true;
+  return target.grants.every((g) => can(actor, g.permission as Action, { unitPath: g.unitPath }));
+}
+
 /** Effective permission keys for the web menu (`GET /auth/me`). */
 export function effectivePermissions(actor: Actor): Action[] {
   const keys = new Set<Action>(actor.grants.map((g) => g.permission as Action));
