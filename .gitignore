@@ -18,3 +18,4 @@ next-env.d.ts
 
 # Playwright: name of the per-run e2e database
 apps/web/e2e/.e2e-db
+.neon
