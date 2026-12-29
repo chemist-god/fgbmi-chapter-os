@@ -18,6 +18,14 @@ any managed Postgres and Node host.
 @chapter-os/web start`.
 5. Check `GET /api/v1/health` returns 200.
 
+**Web on Vercel:** import the repository with Root Directory `apps/web`. `apps/web/vercel.json` builds
+`packages/shared` first; the web app cannot compile without it. Set `API_URL` (the API's `https://`
+address, without `/api/v1`) before building: it is fixed at build time, so redeploy after changing it.
+
+**API on a Node host:** from the repository root, build with `pnpm install --frozen-lockfile && pnpm
+--filter @chapter-os/shared build && pnpm --filter @chapter-os/api build`, and start with `node
+apps/api/dist/main.js`.
+
 Never run `db:seed` or `db:reset` in production.
 
 ### 1a. File storage (Cloudinary)

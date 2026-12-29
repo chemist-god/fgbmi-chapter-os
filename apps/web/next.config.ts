@@ -1,7 +1,10 @@
 import type { NextConfig } from 'next';
 import { join } from 'path';
 
-const API_URL = process.env.API_URL ?? 'http://localhost:4000';
+const API_URL = (process.env.API_URL || 'http://localhost:4000').replace(/\/+$/, '');
+// Rewrites are fixed at build time, so a missing API_URL needs a new deployment, not a restart.
+if (process.env.VERCEL && !process.env.API_URL)
+  console.warn('API_URL is not set: the site will deploy, but login and all data will fail.');
 
 const nextConfig: NextConfig = {
   transpilePackages: ['@chapter-os/shared'],
