@@ -81,36 +81,38 @@ export async function provisionStructureTenant(prisma: PrismaClient, input: Tena
 }
 
 /** Create a chapter with its root unit (the chapter itself) and the confirmed departments. */
-export async function provisionTenant(prisma: PrismaClient, input: TenantCreateInput) {
+export function provisionTenant(prisma: PrismaClient, input: TenantCreateInput) {
+  return prisma.$transaction((tx) => createChapter(tx, input));
+}
+
+export async function createChapter(tx: Prisma.TransactionClient, input: TenantCreateInput) {
   if ((input.level ?? 'chapter') !== 'chapter')
     throw new Error('Use provisionStructureTenant for levels above a chapter');
-  return prisma.$transaction(async (tx) => {
-    const tenant = await createTenantRow(tx, input, 'chapter');
-    const rootId = randomUUID();
-    const root = await tx.orgUnit.create({
+  const tenant = await createTenantRow(tx, input, 'chapter');
+  const rootId = randomUUID();
+  const root = await tx.orgUnit.create({
+    data: {
+      id: rootId,
+      tenantId: tenant.id,
+      name: input.name,
+      type: 'chapter',
+      path: `/${rootId}/`,
+    },
+  });
+  const departments: Record<string, { id: string; path: string }> = {};
+  for (const name of DEFAULT_DEPARTMENTS) {
+    const id = randomUUID();
+    const unit = await tx.orgUnit.create({
       data: {
-        id: rootId,
+        id,
         tenantId: tenant.id,
-        name: input.name,
-        type: 'chapter',
-        path: `/${rootId}/`,
+        parentId: root.id,
+        name,
+        type: 'department',
+        path: `${root.path}${id}/`,
       },
     });
-    const departments: Record<string, { id: string; path: string }> = {};
-    for (const name of DEFAULT_DEPARTMENTS) {
-      const id = randomUUID();
-      const unit = await tx.orgUnit.create({
-        data: {
-          id,
-          tenantId: tenant.id,
-          parentId: root.id,
-          name,
-          type: 'department',
-          path: `${root.path}${id}/`,
-        },
-      });
-      departments[name] = { id: unit.id, path: unit.path };
-    }
-    return { tenant, root, departments };
-  });
+    departments[name] = { id: unit.id, path: unit.path };
+  }
+  return { tenant, root, departments };
 }

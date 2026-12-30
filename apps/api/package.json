@@ -15,7 +15,8 @@
     "db:sync-roles": "tsx scripts/sync-roles.ts",
     "db:reset": "prisma migrate reset --force --skip-seed && tsx prisma/seed.ts",
     "openapi": "tsx scripts/export-openapi.ts",
-    "db:purge": "tsx scripts/purge.ts"
+    "db:purge": "tsx scripts/purge.ts",
+    "chapter:create": "tsx scripts/create-chapter.ts"
   },
   "dependencies": {
     "@chapter-os/shared": "workspace:*",

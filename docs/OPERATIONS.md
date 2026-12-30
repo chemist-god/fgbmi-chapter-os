@@ -26,6 +26,11 @@ address, without `/api/v1`) before building: it is fixed at build time, so redep
 --filter @chapter-os/shared build && pnpm --filter @chapter-os/api build`, and start with `node
 apps/api/dist/main.js`.
 
+**The first login:** a new database has no users. Run `pnpm --filter @chapter-os/api chapter:create
+--live` and answer its questions. It uses the direct address in the root `.env.local` (written by
+`neon init`) and prints a one-time link, valid for 72 hours, for the President to choose a password.
+Run it again with the same chapter name for a new link. Without `--live` it uses `apps/api/.env`.
+
 Never run `db:seed` or `db:reset` in production.
 
 ### 1a. File storage (Cloudinary)

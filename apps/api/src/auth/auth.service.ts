@@ -30,7 +30,7 @@ export interface IssuedTokens {
 
 /** Reusing a refresh token within this window is treated as a benign multi-tab race. */
 const REFRESH_RACE_GRACE_MS = 30_000;
-const INVITATION_TTL_MS = 72 * 3600 * 1000;
+export const INVITATION_TTL_MS = 72 * 3600 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const LOGIN_FAILURE_RETENTION_MS = 24 * 3600_000;
 
