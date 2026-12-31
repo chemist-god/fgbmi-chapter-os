@@ -46,6 +46,16 @@ export const config = {
   get trustProxyHops() {
     return int('TRUST_PROXY_HOPS', 1, 0);
   },
+  /**
+   * Shared with the web app, which sends the visitor's address along with it (DL-084). Without it
+   * the API only sees the hosting provider's own addresses and everybody shares one limit.
+   */
+  get proxySecret(): string | null {
+    const s = process.env.PROXY_SECRET;
+    if (!s) return null;
+    if (s.length < 32) throw new Error('PROXY_SECRET must be at least 32 characters');
+    return s;
+  },
   /** Where uploaded files live: this server's disk (development) or Cloudinary. */
   get storageDriver(): StorageDriverName {
     const d = process.env.STORAGE_DRIVER || 'local';
@@ -106,6 +116,7 @@ export function assertConfig(env: NodeJS.ProcessEnv = process.env): void {
   check(() => config.loginIdentifierLimit);
   check(() => config.loginRateLimit);
   check(() => config.trustProxyHops);
+  check(() => config.proxySecret);
   check(() => config.storageDriver === 'cloudinary' && config.cloudinary);
   if (env.NODE_ENV === 'production') {
     if (!config.cookieSecure) problems.push('COOKIE_SECURE must be true in production');

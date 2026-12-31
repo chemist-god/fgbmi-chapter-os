@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/errors';
+import { clientIp } from './common/client-ip';
 import { config } from './common/config';
 import { JsonLogger, requestContext } from './common/logging';
 
@@ -26,6 +27,7 @@ export async function createApp(
   });
   const http = new Logger('HTTP');
   app.setGlobalPrefix(API_PREFIX);
+  app.use(clientIp);
   app.use(helmet());
   app.use(cookieParser());
   app.use((req: Request & { id?: string }, res: Response, next: NextFunction) => {

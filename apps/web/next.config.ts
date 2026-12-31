@@ -5,6 +5,8 @@ const API_URL = (process.env.API_URL || 'http://localhost:4000').replace(/\/+$/,
 // Rewrites are fixed at build time, so a missing API_URL needs a new deployment, not a restart.
 if (process.env.VERCEL && !process.env.API_URL)
   console.warn('API_URL is not set: the site will deploy, but login and all data will fail.');
+if (process.env.VERCEL && !process.env.PROXY_SECRET)
+  console.warn('PROXY_SECRET is not set: all visitors will share one login limit.');
 
 const nextConfig: NextConfig = {
   transpilePackages: ['@chapter-os/shared'],

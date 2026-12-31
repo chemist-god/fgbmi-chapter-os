@@ -44,14 +44,21 @@ Answer Q29 before storing real members' photos. Then, on the API server only:
 
 Files uploaded while on `local` stay on that disk; switching does not move them.
 
-### 1b. Proxies and rate limits
+### 1b. Visitor addresses and rate limits
 
-Login limits count attempts per visitor address, which the API reads from the proxies in front of
-it. `TRUST_PROXY_HOPS` is how many of them to trust (default 1). With web on Vercel and the API on
-another host, requests pass two (Vercel, then the API host): with 1, all visitors can look like a
-few Vercel addresses and share one limit. Set 2 only if the API cannot be reached directly from
-the internet, because a direct caller could then invent an address. The limit per phone/email does
-not depend on this.
+Limits count requests per visitor address: 30 login attempts in 15 minutes (`LOGIN_RATE_LIMIT`) and
+300 requests a minute. Behind Vercel and Render the API only sees the host's internal addresses, so
+without the setting below **all visitors share one limit** (measured 30 Dec 2026).
+
+Set the same random `PROXY_SECRET` (32 or more characters) in the web app and in the API, then
+redeploy both. The web app then sends each visitor's address with the secret, and the API trusts
+the address only when the secret matches (DL-084). To change it, set the new value in both places;
+in between, the shared limit applies again and nothing else breaks.
+
+People on one Wi-Fi network or mobile operator can share an address. The limit of 10 failed logins
+per phone/email always applies and does not depend on addresses. `TRUST_PROXY_HOPS` (default 1) is
+only for hosting where the API sees visitors through its own proxies; too high a value lets callers
+invent an address.
 
 ## 2. Backups and the restore drill
 
