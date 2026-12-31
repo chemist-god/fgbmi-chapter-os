@@ -143,8 +143,8 @@ apps/web/src/
   targets ≥ 44 px; charts lazy-loaded.
 - **PWA shell.** Hand-written manifest and a minimal service worker caching the shell and static
   assets. No offline data mode yet; the idempotent API allows an offline check-in queue later.
-- **Brand.** Neutral palette with one accent colour, kept as theme tokens, until the chapter's
-  official colours and logo are supplied. Card layout is never generated (Brief-2 Module 04).
+- **Brand.** Navy and gold, kept as theme tokens in `globals.css` and explained in
+  `apps/web/DESIGN.md`, until the chapter's official colours and logo are supplied. Card layout is never generated (Brief-2 Module 04).
 
 ## 6. Environments and deployment
 
