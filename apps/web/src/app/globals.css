@@ -1,40 +1,222 @@
 @import 'tailwindcss';
+@import 'tw-animate-css';
+
+/* Dark mode is opt-in through a .dark class (not built yet), never the device setting. */
+@custom-variant dark (&:is(.dark *));
+/* Names the shadcn/ReUI components use for Radix's open and closed states. */
+@custom-variant data-open (&:where([data-state='open']));
+@custom-variant data-closed (&:where([data-state='closed']));
 
 /*
- * Theme tokens. Calm, restrained, faith-appropriate palette until the chapter's logo and brand
- * colours are supplied (PRD open item) — swapping brand = editing this block only.
+ * Design tokens. The reasons and rules are in apps/web/DESIGN.md; change a colour here and every
+ * screen follows. Text pairs meet WCAG AA (4.5:1) and control outlines 3:1.
  */
 @theme {
-  --color-brand-50: #eef4fb;
-  --color-brand-100: #d7e5f5;
-  --color-brand-600: #1f4e8c;
-  --color-brand-700: #1a4175;
-  --color-brand-800: #15345e;
-  --color-accent-500: #b8892b;
+  /* Navy: actions, selection, navigation */
+  --color-brand-50: #eef3fb;
+  --color-brand-100: #dbe6f6;
+  --color-brand-200: #b9cdec;
+  --color-brand-300: #8cabdc;
+  --color-brand-500: #3c69b4;
+  --color-brand-600: #1f4b94;
+  --color-brand-700: #183c79;
+  --color-brand-800: #12305f;
+  --color-brand-900: #0e2549;
+  --color-brand-950: #0a1a35;
+
+  /* Gold: the chapter's mark and moments of welcome, never a button or a warning */
+  --color-gold-100: #f8ecd0;
+  --color-gold-300: #e9c877;
+  --color-gold-500: #c9972f;
+  --color-gold-700: #7d5810;
+
+  /* Neutrals, tinted towards the navy */
   --color-surface: #ffffff;
-  --color-canvas: #f6f7f9;
-  --color-ink: #191919;
-  --color-ink-muted: #5f6368;
-  --color-line: #e3e5e8;
+  --color-canvas: #f4f6fa;
+  --color-ink: #141c2b;
+  --color-ink-muted: #556074;
+  --color-line: #dfe4ec;
+  --color-control: #7f8a9e;
+
+  /* Status (reserved; always shipped with a label) */
+  --color-good: #1b7340;
+  --color-good-soft: #e8f5ed;
+  --color-good-line: #bfe0cb;
+  --color-warning: #8a5600;
+  --color-warning-soft: #fdf3dc;
+  --color-warning-line: #f0d9a4;
+  --color-critical: #b92323;
+  --color-critical-soft: #fdeeee;
+  --color-critical-line: #f3c6c6;
 
   /* Chart roles (validated reference palette, light mode) */
   --color-series-1: #257de0;
   --color-series-2: #f47230;
   --color-seq-empty: #e8ebef;
 
-  /* Status (reserved; always shipped with a label) */
-  --color-good: #1e7d3c;
-  --color-warning: #a86b00;
-  --color-critical: #c62828;
+  --shadow-card: 0 1px 2px rgb(14 37 73 / 0.05);
+  --shadow-float: 0 4px 8px -2px rgb(14 37 73 / 0.08), 0 14px 32px -6px rgb(14 37 73 / 0.16);
 
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html {
-  color-scheme: light;
+/* The names shadcn/ui and ReUI components expect, pointed at the tokens above. */
+@theme inline {
+  --font-sans: var(--font-chapter), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.25rem;
+
+  --color-background: var(--color-surface);
+  --color-foreground: var(--color-ink);
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-ink);
+  --color-popover: var(--color-surface);
+  --color-popover-foreground: var(--color-ink);
+  --color-primary: var(--color-brand-600);
+  --color-primary-foreground: var(--color-surface);
+  --color-secondary: var(--color-brand-50);
+  --color-secondary-foreground: var(--color-brand-700);
+  --color-muted: var(--color-canvas);
+  --color-muted-foreground: var(--color-ink-muted);
+  --color-accent: var(--color-brand-50);
+  --color-accent-foreground: var(--color-brand-700);
+  --color-destructive: var(--color-critical);
+  --color-destructive-foreground: var(--color-critical);
+  --color-success: var(--color-good);
+  --color-success-foreground: var(--color-good);
+  --color-warning-foreground: var(--color-warning);
+  --color-info: var(--color-brand-600);
+  --color-info-foreground: var(--color-brand-700);
+  --color-focus: var(--color-gold-500);
+  --color-focus-foreground: var(--color-gold-700);
+  --color-invert: var(--color-brand-900);
+  --color-invert-foreground: var(--color-surface);
+  --color-border: var(--color-line);
+  --color-input: var(--color-control);
+  --color-ring: var(--color-brand-500);
 }
-body {
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  -webkit-tap-highlight-color: transparent;
+
+@layer base {
+  html {
+    color-scheme: light;
+    scrollbar-color: var(--color-control) transparent;
+  }
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  ::selection {
+    background: var(--color-brand-200);
+    color: var(--color-brand-950);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role='button'],
+  select {
+    cursor: pointer;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex-shrink: 0;
+    accent-color: var(--color-brand-600);
+  }
+}
+
+@layer components {
+  [data-slot='select'] {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23556074' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+  }
+
+  /* The calendar button next to the field replaces the browser's own icon. */
+  [data-slot='date-input']::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+}
+
+/*
+ * Styled option list on computers whose browser supports it. Phones keep their own picker, which
+ * is easier to use by thumb; other browsers show their standard list.
+ */
+@supports (appearance: base-select) {
+  @media (pointer: fine) {
+    [data-slot='select'],
+    [data-slot='select']::picker(select) {
+      appearance: base-select;
+    }
+    [data-slot='select'] {
+      align-items: center;
+    }
+    [data-slot='select']::picker-icon {
+      display: none;
+    }
+    [data-slot='select']::picker(select) {
+      margin-block: 0.25rem;
+      max-height: 18rem;
+      padding: 0.25rem;
+      border: 1px solid var(--color-line);
+      border-radius: 0.625rem;
+      background: var(--color-surface);
+      box-shadow: var(--shadow-float);
+    }
+    [data-slot='select'] option {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      min-height: 2.25rem;
+      padding: 0.375rem 0.625rem;
+      border-radius: 0.375rem;
+      color: var(--color-ink);
+      font-size: 0.875rem;
+    }
+    [data-slot='select'] option:is(:hover, :focus-visible) {
+      outline: none;
+      background: var(--color-brand-50);
+    }
+    [data-slot='select'] option:checked {
+      color: var(--color-brand-700);
+      font-weight: 600;
+    }
+    [data-slot='select'] option:disabled {
+      color: var(--color-ink-muted);
+      background: none;
+    }
+    [data-slot='select'] option::checkmark {
+      order: 1;
+      content: '';
+      width: 1rem;
+      height: 1rem;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23183c79' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+        center / contain no-repeat;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

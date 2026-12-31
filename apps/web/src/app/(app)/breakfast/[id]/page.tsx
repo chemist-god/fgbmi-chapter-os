@@ -29,6 +29,7 @@ import {
   ErrorNote,
   Field,
   Input,
+  Segmented,
   Select,
   Skeleton,
   Table,
@@ -122,24 +123,15 @@ export default function BreakfastEventPage({ params }: { params: Promise<{ id: s
 
       <Card>
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
-          <div className="flex rounded-lg border border-line p-0.5 text-sm" role="tablist">
-            {(
-              [
-                ['unpaid', 'Not yet paid'],
-                ['all', 'All tickets'],
-              ] as const
-            ).map(([v, label]) => (
-              <button
-                key={v}
-                role="tab"
-                aria-selected={view === v}
-                className={`rounded-md px-3 py-1.5 ${view === v ? 'bg-brand-600 text-white' : 'text-ink-muted'}`}
-                onClick={() => setView(v)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Tickets"
+            value={view}
+            options={[
+              ['unpaid', 'Not yet paid'],
+              ['all', 'All tickets'],
+            ]}
+            onChange={setView}
+          />
           {view === 'all' && (
             <>
               <div className="relative min-w-48 flex-1">

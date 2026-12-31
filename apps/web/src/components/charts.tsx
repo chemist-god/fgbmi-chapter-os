@@ -20,7 +20,7 @@ import {
 import type { HeatmapDay, TrendPoint } from '@chapter-os/shared';
 import { formatDate, MEETING_LABEL } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { Table, Td, Th } from './ui';
+import { Segmented, Table, Td, Th } from './ui';
 
 const SERIES = {
   monday: { label: 'Monday meetings', color: 'var(--color-series-1)' },
@@ -67,22 +67,15 @@ export function AttendanceTrendChart({
             </li>
           ))}
         </ul>
-        <div className="flex rounded-lg border border-line p-0.5 text-xs" role="tablist">
-          {(['chart', 'table'] as const).map((v) => (
-            <button
-              key={v}
-              role="tab"
-              aria-selected={view === v}
-              onClick={() => setView(v)}
-              className={cn(
-                'rounded-md px-2.5 py-1 capitalize',
-                view === v ? 'bg-brand-600 text-white' : 'text-ink-muted',
-              )}
-            >
-              {v}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Show as"
+          value={view}
+          options={[
+            ['chart', 'Chart'],
+            ['table', 'Table'],
+          ]}
+          onChange={setView}
+        />
       </div>
 
       {view === 'chart' ? (
@@ -109,7 +102,7 @@ export function AttendanceTrendChart({
                 cursor={{ stroke: 'var(--color-ink-muted)', strokeDasharray: '3 3' }}
                 content={({ active, payload, label }) =>
                   active && payload?.length ? (
-                    <div className="rounded-lg border border-line bg-white px-3 py-2 text-sm shadow-md">
+                    <div className="rounded-lg border border-line bg-surface px-3 py-2 text-sm shadow-float">
                       <p className="font-medium text-ink">{formatDate(label as string)}</p>
                       {payload.map((p) => (
                         <p key={p.dataKey as string} className="flex items-center gap-2 text-ink">

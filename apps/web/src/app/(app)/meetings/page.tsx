@@ -255,7 +255,7 @@ export default function MeetingsPage() {
           </div>
           <ErrorNote error={generate.error} />
           {generate.data && (
-            <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-good" role="status">
+            <p className="rounded-lg bg-good-soft px-3 py-2 text-sm text-good" role="status">
               Created {generate.data.created} meetings ({generate.data.skipped} already existed).
             </p>
           )}

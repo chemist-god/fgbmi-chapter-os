@@ -7,6 +7,7 @@ import { useForm } from 'react-hook-form';
 import { useQueryClient } from '@tanstack/react-query';
 import { loginSchema, type LoginInput } from '@chapter-os/shared';
 import { api, ApiError } from '@/lib/api';
+import { Logo } from '@/components/brand';
 import { Button, Card, Field, Input, PasswordInput } from '@/components/ui';
 
 /** Only paths inside this app; browsers read "//host" and "/\\host" as another website. */
@@ -61,7 +62,7 @@ function LoginForm() {
         />
       </Field>
       {error && (
-        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-critical">
+        <p role="alert" className="rounded-lg bg-critical-soft px-3 py-2 text-sm text-critical">
           {error}
         </p>
       )}
@@ -80,7 +81,7 @@ export default function LoginPage() {
     <main className="flex min-h-dvh items-center justify-center bg-brand-800 px-4 py-10">
       <Card className="w-full max-w-sm p-6 sm:p-8">
         <div className="mb-6 text-center">
-          <img src="/icon.svg" alt="" className="mx-auto mb-3 h-12 w-12" />
+          <Logo className="mx-auto mb-3 size-12" />
           <h1 className="text-xl font-semibold">Chapter OS</h1>
           <p className="mt-1 text-sm text-ink-muted">FGBMI Young Executives — Accra</p>
         </div>

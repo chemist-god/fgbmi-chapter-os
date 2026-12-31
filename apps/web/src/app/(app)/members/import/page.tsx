@@ -158,7 +158,7 @@ export default function ImportPage() {
         <>
           {current.duplicateOfImportId && current.status !== 'committed' && (
             <div
-              className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-warning"
+              className="rounded-lg border border-warning-line bg-warning-soft px-4 py-3 text-sm text-warning"
               role="alert"
             >
               This exact file was already imported before. Rows matching existing members are

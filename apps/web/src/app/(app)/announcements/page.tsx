@@ -25,8 +25,10 @@ import {
   Input,
   PageHeader,
   Pagination,
+  Segmented,
   Select,
   Skeleton,
+  Textarea,
 } from '@/components/ui';
 
 const when = (iso: string | null) => (iso ? `${formatDate(iso)} ${formatTime(iso)}` : '');
@@ -113,9 +115,9 @@ function EditDialog({
           />
         </Field>
         <Field label="Message" htmlFor="an-body">
-          <textarea
+          <Textarea
             id="an-body"
-            className="min-h-40 w-full rounded-lg border border-line px-3 py-2 text-sm"
+            className="min-h-40"
             required
             maxLength={10_000}
             value={form.body}
@@ -297,27 +299,18 @@ export default function AnnouncementsPage() {
       />
       {canManage && (
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div className="flex rounded-lg border border-line p-0.5 text-sm" role="tablist">
-            {(
-              [
-                ['feed', 'What members see'],
-                ['manage', 'Manage'],
-              ] as const
-            ).map(([v, label]) => (
-              <button
-                key={v}
-                role="tab"
-                aria-selected={view === v}
-                className={`rounded-md px-3 py-1.5 ${view === v ? 'bg-brand-600 text-white' : 'text-ink-muted'}`}
-                onClick={() => {
-                  setView(v);
-                  setPage(1);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="View"
+            value={view}
+            options={[
+              ['feed', 'What members see'],
+              ['manage', 'Manage'],
+            ]}
+            onChange={(v) => {
+              setView(v);
+              setPage(1);
+            }}
+          />
           {view === 'manage' && (
             <Select
               className="w-auto"

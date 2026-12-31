@@ -30,6 +30,7 @@ import { REPORT_ACCESS, type PermissionKey, type SelfPermission } from '@chapter
 import { api } from '@/lib/api';
 import { useCan, useMe } from '@/lib/session';
 import { cn } from '@/lib/utils';
+import { Logo } from './brand';
 import { Skeleton } from './ui';
 
 interface NavItem {
@@ -97,7 +98,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const nav = (
-    <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Main">
+    <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3" aria-label="Main">
       {isLoading
         ? Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-10" />)
         : items.map(({ href, label, icon: Icon }) => (
@@ -107,7 +108,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setOpen(false)}
               aria-current={isActive(href) ? 'page' : undefined}
               className={cn(
-                'flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors',
+                'flex h-11 shrink-0 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors',
                 isActive(href)
                   ? 'bg-brand-600 text-white'
                   : 'text-brand-100 hover:bg-brand-700 hover:text-white',
@@ -140,8 +141,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const brand = (
-    <div className="flex h-16 items-center gap-2 px-5">
-      <img src="/icon.svg" alt="" className="h-8 w-8" />
+    <div className="flex h-16 shrink-0 items-center gap-2 px-5">
+      <Logo className="size-8" />
       <div className="leading-tight">
         <p className="text-sm font-semibold text-white">Chapter OS</p>
         <p className="max-w-[11rem] truncate text-xs text-brand-100/80">

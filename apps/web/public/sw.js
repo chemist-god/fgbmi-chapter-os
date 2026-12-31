@@ -1,7 +1,7 @@
 // Minimal service worker: caches the app shell's static assets so repeat visits load fast on
 // slow connections. API calls are never cached (always network). Full offline mode is out of
 // scope for Phase 1; the API's idempotent check-in endpoints allow an offline queue later.
-const CACHE = 'chapter-os-static-v1';
+const CACHE = 'chapter-os-static-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => {

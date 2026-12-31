@@ -30,9 +30,11 @@ import {
   Input,
   PageHeader,
   Pagination,
+  Segmented,
   Select,
   Skeleton,
   StatusBadge,
+  Textarea,
 } from '@/components/ui';
 
 type Tab = 'mine' | 'all' | 'suggestions';
@@ -113,21 +115,12 @@ export default function FollowUpsPage() {
       />
       <Card>
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
-          <div className="flex rounded-lg border border-line p-0.5 text-sm" role="tablist">
-            {tabs
-              .filter(([, , show]) => show)
-              .map(([v, label]) => (
-                <button
-                  key={v}
-                  role="tab"
-                  aria-selected={tab === v}
-                  className={`rounded-md px-3 py-1.5 ${tab === v ? 'bg-brand-600 text-white' : 'text-ink-muted'}`}
-                  onClick={() => setTab(v)}
-                >
-                  {label}
-                </button>
-              ))}
-          </div>
+          <Segmented
+            label="View"
+            value={tab}
+            options={tabs.filter(([, , show]) => show)}
+            onChange={setTab}
+          />
           {tab !== 'suggestions' && (
             <Select
               className="w-auto"
@@ -386,9 +379,9 @@ function ProgressDialog({
         )}
         {acting.status !== 'in_progress' && (
           <Field label={closing ? 'What happened' : 'Note (optional)'} htmlFor="fu-note">
-            <textarea
+            <Textarea
               id="fu-note"
-              className="min-h-24 w-full rounded-lg border border-line px-3 py-2 text-sm"
+              className="min-h-24"
               required={closing}
               maxLength={2000}
               value={note}

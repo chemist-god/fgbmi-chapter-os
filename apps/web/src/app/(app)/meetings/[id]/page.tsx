@@ -162,7 +162,7 @@ export default function MeetingCheckInPage({ params }: { params: Promise<{ id: s
           </div>
           {flash && (
             <p
-              className="mt-3 flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-good"
+              className="mt-3 flex items-center gap-2 rounded-lg bg-good-soft px-3 py-2 text-sm text-good"
               role="status"
             >
               <Check className="h-4 w-4" /> {flash}

@@ -33,6 +33,7 @@ import {
   EmptyState,
   ErrorNote,
   PageHeader,
+  Segmented,
   Skeleton,
   Table,
   Td,
@@ -591,19 +592,13 @@ export default function OverviewPage() {
         }
       />
       {tabs.length > 1 && (
-        <div className="mb-4 flex w-fit rounded-lg border border-line p-0.5 text-sm" role="tablist">
-          {tabs.map(([v, label]) => (
-            <button
-              key={v}
-              role="tab"
-              aria-selected={view === v}
-              className={`rounded-md px-3 py-1.5 ${view === v ? 'bg-brand-600 text-white' : 'text-ink-muted'}`}
-              onClick={() => setChosen(v)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Dashboard"
+          value={view}
+          options={tabs}
+          onChange={setChosen}
+          className="mb-4"
+        />
       )}
       {q.isLoading ? (
         <Loading />

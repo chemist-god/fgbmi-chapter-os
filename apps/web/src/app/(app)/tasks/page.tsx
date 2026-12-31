@@ -32,11 +32,13 @@ import {
   Input,
   PageHeader,
   Pagination,
+  Segmented,
   Select,
   Skeleton,
   StatusBadge,
   Table,
   Td,
+  Textarea,
   Th,
 } from '@/components/ui';
 
@@ -99,21 +101,12 @@ export default function TasksPage() {
       />
       <Card>
         <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
-          <div className="flex rounded-lg border border-line p-0.5 text-sm" role="tablist">
-            {tabs
-              .filter(([, , show]) => show)
-              .map(([v, label]) => (
-                <button
-                  key={v}
-                  role="tab"
-                  aria-selected={tab === v}
-                  className={`rounded-md px-3 py-1.5 ${tab === v ? 'bg-brand-600 text-white' : 'text-ink-muted'}`}
-                  onClick={() => setTab(v)}
-                >
-                  {label}
-                </button>
-              ))}
-          </div>
+          <Segmented
+            label="View"
+            value={tab}
+            options={tabs.filter(([, , show]) => show)}
+            onChange={setTab}
+          />
           {tab !== 'summary' && (
             <>
               <Select
@@ -391,9 +384,9 @@ function CreateTaskDialog({ open, onClose }: { open: boolean; onClose: () => voi
           />
         </Field>
         <Field label="Details (optional)" htmlFor="t-desc">
-          <textarea
+          <Textarea
             id="t-desc"
-            className="min-h-20 w-full rounded-lg border border-line px-3 py-2 text-sm"
+            className="min-h-20"
             maxLength={4000}
             value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })}
